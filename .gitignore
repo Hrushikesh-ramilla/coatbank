@@ -14,3 +14,4 @@ samconfig.toml
 *.key
 *.mp4
 *.wav
+dynamodb-local-metadata.json
