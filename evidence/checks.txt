@@ -1,0 +1,15 @@
+seed 20261217, 1000 sequences, 500 tight {'warm': 4000, 'cold': 1000, 'fresh': 1000}
+.......Dropped claim reply recovered, version 1
+.Dropped donate reply recovered, version 1
+.....Race 20 commits 1 409 19 503 0 winner retries 0
+.Race 10 commits 10 409 0 503 0 winner retries 27
+.Controlled same-version read, B retries 1
+.Controlled six real stale versions -> 503 -> same-key success then replay
+...
+============================== warnings summary ===============================
+.venv\Lib\site-packages\starlette\testclient.py:51
+  .\.venv\Lib\site-packages\starlette\testclient.py:51: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+19 passed, 1 warning in 7.91s

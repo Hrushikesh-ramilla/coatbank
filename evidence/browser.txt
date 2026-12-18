@@ -1,0 +1,5 @@
+PASS opening, keyboard, XL, stale confirmation, frozen, reload, delivery
+PASS Delhi escalation, two signed sessions, same and distinct claims
+PASS local rules, actual dropped response after commit, stable retry after reload, simulated 401, offline recovery
+PASS 390px, reduced motion, fresh request and donation. Unexpected console/page errors 0 expected network messages 5
+Browser 159.0.8154.108
