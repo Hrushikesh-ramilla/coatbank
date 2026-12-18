@@ -42,8 +42,18 @@ def owned(service):
     try:
         p = psutil.Process(int(path.read_text().strip()))
         mark = "DynamoDBLocal.jar" if service == "db" else "coatbank.api:app"
-        if mark in " ".join(p.cmdline()) and Path(p.cwd()).resolve() == root:
+        if mark not in " ".join(p.cmdline()):
+            return None
+        if Path(p.cwd()).resolve() == root:
             return p
+        # uv's Windows launcher can change its own cwd to Temp after
+        # spawning the interpreter. Verify both the wrapper and its child.
+        if win and service == "api" and Path(p.exe()).resolve() == py.resolve():
+            if any(
+                mark in child.cmdline() and Path(child.cwd()).resolve() == root
+                for child in p.children()
+            ):
+                return p
     except psutil.NoSuchProcess:
         return None
 
