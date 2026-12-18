@@ -1,0 +1,16 @@
+.local/
+.venv/
+.aws-sam/
+.env*
+!.env.example
+node_modules/
+dist/
+__pycache__/
+.pytest_cache/
+*.db*
+*.log
+samconfig.toml
+*.pem
+*.key
+*.mp4
+*.wav
