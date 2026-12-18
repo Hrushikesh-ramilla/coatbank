@@ -1,0 +1,217 @@
+import React,{useState as state,useEffect,useRef} from 'react'
+import {createRoot} from 'react-dom/client'
+import {ArrowRight,Plus,RotateCcw,ChevronDown,Check,Truck,PackageCheck,MessageSquareText,ClipboardList,Database,LockKeyhole,Clock3,Users,RefreshCw,X,Shirt,MapPin} from 'lucide-react'
+import {Jacket} from './Jacket'
+import '@fontsource-variable/inter'
+import './style.css'
+
+const names={three:"Three jackets",delhi:"Delhi winter drive",two:"Two volunteers",fresh:"Fresh drive"}
+type Name=keyof typeof names
+type Obj=Record<string,any>
+type J={size:string,point:string,status:string,slot:string}
+type R={preferred:string,point:string,priority:string,fit:Record<string,number>}
+type Drive={version:number,transactions:number,j:Record<string,J>,r:Record<string,R>,last:Obj,estimated_bytes:number}
+type Job={intent:Obj,key:string,who:number}
+const sizes=['XS','S','M','L','XL','XXL']
+const entries=Object.entries
+const next=(items:Obj,prefix:string)=>{
+ let i=1
+ while(items[prefix+String(i).padStart(3,'0')])i++
+ return prefix+String(i).padStart(3,'0')
+}
+const assigned=(d:Drive)=>Object.fromEntries(entries(d.j).filter(([,j])=>j.slot).map(([k,j])=>[j.slot,k]))
+const critical=(d:Drive)=>Object.keys(assigned(d)).filter(s=>d.r[s].priority==='Critical').length
+const count=(d:Drive)=>Object.keys(assigned(d)).length
+const job=(intent:Obj,who=0):Job=>({intent,who,key:crypto.randomUUID()})
+let tokens:string[]=[]
+let local=true,points:string[]=[]
+async function api(path:string,body?:Obj,who=0,key?:string):Promise<any>{
+ if(!tokens[who]&&local){
+  const r=await fetch('/api/session?volunteer='+who,{method:'POST'})
+  if(!r.ok)throw Error('Session unavailable.')
+  tokens[who]=(await r.json()).token
+ }
+ const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(tokens[who]||''),...(key?{'Idempotency-Key':key}:{})},body:JSON.stringify(body)})
+ const out=await r.json().catch(()=>({}))
+ if(r.status===401)tokens[who]=''
+ if(!r.ok)throw Object.assign(Error(out.detail?.message||out.detail||'Connection lost.'),{status:r.status,alt:out.detail?.alternative})
+ return out
+}
+function App(){
+ const [name,setName]=state<Name>('three'),[ready,setReady]=state(false),[error,setError]=state('')
+ useEffect(()=>{fetch('/api/config').then(r=>r.json()).then(c=>{local=c.local;points=c.points;setReady(true)}).catch(()=>setError('Could not connect to CoatBank.'))},[])
+ return <><header><div className="wrap bar"><div className="logo"><svg viewBox="0 0 40 40" width="38" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#ff7548"/><path d="M16 13a4 4 0 1 1 5 4l-1 2 12 8q1 2-2 2H10q-3 0-2-2l12-8" fill="none" stroke="white" strokeWidth="2.7" strokeLinecap="round"/></svg>CoatBank</div>
+ <nav>{(Object.keys(names) as Name[]).slice(0,3).map(n=><button key={n} aria-current={name===n} onClick={()=>setName(n)}>{names[n]}</button>)}</nav>
+ <button className="fresh" aria-current={name==='fresh'} onClick={()=>setName('fresh')}><Plus/> Fresh drive</button></div></header>
+ <main className="wrap">{ready?<Board key={name} name={name}/>:error?<button onClick={()=>location.reload()}>{error} Retry</button>:'Loading CoatBank…'}</main></>
+}
+
+function Board({name}:{name:Name}){
+ const [d,set]=state<Drive>(),[preview,show]=state<Drive>(),[pending,setPending]=state<Job>(),[busy,work]=state(false)
+ const [msg,say]=state(''),[error,fail]=state(''),[retry,queue]=state<Job[]>(()=>JSON.parse(sessionStorage.getItem(name)||'[]'))
+ const [evidence,log]=state<Obj[]>([]),[results,race]=state<Obj[]>([]),[adding,add]=state(false)
+ const [size,choose]=state('L'),[tag,label]=state(''),[point,place]=state(points[0]),[draft,parse]=state(''),[mode,setMode]=state('')
+ const [pref,prefer]=state('S'),[also,accept]=state<Obj>({})
+ const side=useRef<HTMLElement>(null)
+ const storage=(jobs:Job[])=>{sessionStorage.setItem(name,JSON.stringify(jobs));queue(jobs)}
+ async function load(){
+  const data=await api(name)
+  set(old=>old&&old.version>data.version?old:data)
+  return data
+ }
+ async function refresh(){
+  fail('');work(true)
+  try{await load();show(undefined);setPending(undefined);say('Saved plan loaded.')}
+  catch(e:any){fail(e.message)}finally{work(false)}
+ }
+ useEffect(()=>{load().catch(e=>fail(e.message))},[])
+ function notice(e:any){fail(e.status===401?'Session expired. Sign in or retry.':e.message||'Connection lost. Retry.')}
+ const scroll=()=>setTimeout(()=>{if(window.innerWidth<850)side.current?.scrollIntoView({block:'start'})},50)
+ async function review(intent:Obj){
+  work(true);fail('');say('')
+  try{
+   let proposal
+   try{proposal=await api(name+'/preview',intent)}
+   catch(e:any){
+    if(e.status!==409)throw e
+    const current=await load()
+    if(current.version===intent.version)throw e
+    intent={...intent,version:current.version}
+    proposal=await api(name+'/preview',intent)
+    say('The drive changed. Check this updated preview.')
+   }
+   setPending(job(intent));show(proposal);scroll()
+  }catch(e:any){notice(e)}finally{work(false)}
+ }
+ async function save(jobs:Job[],dual=false){
+  work(true);fail('');say('');storage(jobs)
+  const unfinished:Job[]=[]
+  const outcomes=await Promise.all(jobs.map(async j=>{
+   try{
+    const res=await api(name+'/save',j.intent,j.who,j.key)
+    return {...res,who:j.who,tag:j.intent.tag,ok:true}
+   }catch(e:any){
+    if(!e.status||e.status>=500||e.status===401)unfinished.push(j)
+    return {who:j.who,tag:j.intent.tag,error:e,ok:false}
+   }
+  }))
+  storage(unfinished)
+  log(outcomes.filter(o=>o.ok))
+  if(dual)race(prev=>jobs.length===2?outcomes:prev.map(o=>outcomes.find(x=>x.who===o.who)||o))
+  const first=outcomes[0],a=jobs[0].intent
+  try{
+   const current=await load()
+   if(first.ok||dual){
+    show(undefined);setPending(undefined);add(false);label('');parse('');setMode('');accept({})
+    if(a.op==='reset')race([])
+    const text:Obj={donate:'Donation saved',request:'Request added',escalate:'Urgency updated',claim:'Jacket in transit',deliver:'Delivery recorded',reset:'Sample reset'}
+    say(dual?'Claim results loaded.':first.replay?'Original result recovered. No second write.':text[a.op]+'.')
+   }else if(first.error.status===409 && a.version!==undefined && a.version!==current.version && a.op!=='reset'){
+    show(undefined)
+    await review({...a,version:current.version})
+    say('The drive changed. Review the updated preview before saving.')
+   }else notice(first.error)
+  }catch(e:any){notice(e)}
+  work(false)
+ }
+ const both=(same:boolean)=>{
+  const tags=entries(d!.j).filter(([,j])=>j.status==='PLANNED')
+  save([0,1].map(i=>{const [tag,j]=tags[same?0:i];return job({op:'claim',tag,slot:j.slot},i)}),true)
+ }
+ async function interpret(){
+  work(true);fail('');setMode('')
+  try{const out=await api(name+'/parse',{message:draft});choose(out.draft.size);place(out.draft.point);setMode(out.mode+' · 1 × '+out.draft.size+' · '+out.draft.point)}
+  catch(e:any){notice(e)}finally{work(false)}
+ }
+ const status=<div role="status">{busy?'Working…':error||msg}</div>
+ const login=!local&&<form className="line" onSubmit={e=>{e.preventDefault();tokens[0]=String(new FormData(e.currentTarget).get('token'));refresh()}}><input type="password" name="token" aria-label="Access token" placeholder="Access token"/><button>Sign in</button></form>
+ if(!d)return <section className="panel space">{login}{error||'Loading drive…'} {error&&<button onClick={refresh}>Retry</button>}</section>
+ const version=d.version,plan=assigned(d),total=entries(d.r).length,remaining=entries(d.r).filter(([s])=>!plan[s])
+ const js=entries(d.j),num=(s:string)=>js.filter(([,j])=>j.status===s).length
+ const free=num('PLANNED'),locked=num('IN_TRANSIT')+num('DELIVERED')
+ const tagId=tag||next(d.j,'CB-'),block=busy||!!retry.length
+ const focus=name==='delhi'&&remaining.find(([,r])=>r.priority!=='Critical')
+ const location=<label>Collection point<select value={point} onChange={e=>{place(e.target.value);setMode('')}}>{points.map(p=><option key={p}>{p}</option>)}</select></label>
+ const list=[...remaining.map(([s])=>[s,'']),...js.map(([k,j])=>[j.slot,k])]
+ if(name==='three')list.sort(([a],[b])=>(a||'~').localeCompare(b||'~'))
+ return <>
+ <div className="title line"><div><div className="eyebrow"><span className="dot"/>{name==='fresh'?'Your drive':'Fictional sample'}</div>
+ <h1>{names[name]}</h1></div><div className="tools line">
+ {local&&name!=='fresh'&&<button disabled={busy||!!retry.length} onClick={()=>save([job({op:'reset',version})])}><RotateCcw/>Reset sample</button>}
+ <button className="outline" disabled={block} onClick={()=>{show(undefined);add(true);scroll()}}><Plus/>Add request</button></div></div>
+ {(msg||error||busy||retry.length>0)&&<div className={'notice line '+(error?'bad':'')}>{status}
+ {retry.length>0?<button disabled={busy} onClick={()=>save(retry,name==='two')}><RefreshCw/>Retry saved action</button>:error?<button onClick={refresh}>Reload</button>:null}
+ {!local&&error&&login}</div>}
+ {name==='two'&&local&&<section className="panel race space"><div className="line spread"><h2><Users/> Claim test</h2><div className="line"><button className="primary" disabled={block||free<1} onClick={()=>both(true)}>Claim the same jacket</button><button className="outline" disabled={block||free<2} onClick={()=>both(false)}>Claim different jackets</button></div></div>
+ <div className="cols">{[0,1].map(i=>{const o=results.find(x=>x.who===i);return <div className="actor" key={i}><strong>Volunteer {i+1}</strong> {o?o.ok?o.tag+' claimed · '+o.diagnostics.retries+' retries':o.tag+' · '+o.error.message:'Ready to claim'}{o?.error?.alt&&<p>Try {o.error.alt.tag} · {o.error.alt.size} for {o.error.alt.slot}</p>}</div>})}</div>
+ <Evidence data={evidence}/></section>}
+ <div className="layout">
+ <section className="panel packing">
+ <div className="space"><div className="line spread"><h2><ClipboardList/>Packing list</h2><button aria-label="Refresh saved plan" onClick={refresh} disabled={busy}><RefreshCw/></button></div>
+ <div className="match line"><b>{count(d)} of {total} matched</b><div className="progress">{Array.from({length:Math.min(total,40)},(_,i)=><i key={i} className={i<count(d)*Math.min(total,40)/total?'filled':''}/>)}</div></div>
+ <div className="stats line"><span><Shirt/>{free} planned</span><span><Truck/>{num('IN_TRANSIT')} in transit</span><span><PackageCheck/>{num('DELIVERED')} delivered</span></div></div>
+ <div className="row headers"><span>Jacket</span><span>Request</span><span>Next step</span></div>
+ {!list.length&&<div className="space">No requests yet. Add a request or try a donation.</div>}
+ {list.map(([s,k])=>{const j=d.j[k],r=d.r[s],transit=j?.status==='IN_TRANSIT'
+ return <div key={k||'wait-'+s} className={'row '+(!j?'waiting':'')}>
+ <div className="line">{j?<><Jacket size={j.size}/><div><strong>{k}</strong><small>Size {j.size}</small></div></>:<><div className="empty"><Shirt/></div><div><strong>Waiting</strong><small>Size {r.preferred}</small></div></>}</div>
+ {r?<div><strong>{s} <em>{r.priority}</em></strong><small>{name==='delhi'||name==='fresh'?r.point+' · ':''}{r.preferred}{Object.keys(r.fit).filter(x=>x!==r.preferred).map(x=>' or '+x)}{entries(r.fit).length===1?' only':''}</small></div>:<strong>Unassigned</strong>}
+ <div className="action">{!j?r.priority==='Critical'?<span>Critical</span>:name==='three'?<span><Clock3/>Waiting</span>:<button disabled={block} onClick={()=>review({op:'escalate',slot:s,version})}>Escalate</button>:!s?<span>Available</span>:j.status==='DELIVERED'?<span><Check/>Delivered</span>:<>{transit&&<small><LockKeyhole/>In transit</small>}<button disabled={block||!!preview} className="claim" onClick={()=>save([job({op:transit?'deliver':'claim',tag:k,slot:s})])}>{transit?'Deliver':'Claim'} <ArrowRight/></button></>}</div>
+ </div>})}
+ </section>
+ <aside ref={side}>
+ {preview&&pending?<Preview d={d} p={preview} intent={pending.intent} block={block} confirm={()=>save([pending])} cancel={()=>{show(undefined);say('Preview cancelled. Saved plan unchanged.')}}/>:
+ adding?<form className="panel space stack" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);review({op:'request',slot:f.get('slot'),priority:f.get('priority'),preferred:pref,point,version,alternate:sizes.filter(x=>also[x]===1),fallback:sizes.filter(x=>also[x]===2)})}}>
+ <div className="line spread"><h2>Add request</h2><button type="button" aria-label="Cancel request" onClick={()=>add(false)}><X/></button></div>
+ <div className="cols"><label>Anonymous ID<input name="slot" defaultValue={next(d.r,'R-')} required pattern="[A-Za-z0-9\-]{1,20}"/></label><label>Priority<select name="priority"><option>Standard</option><option>High</option><option>Critical</option></select></label></div>
+ {location}<label>Preferred size<select value={pref} onChange={e=>{prefer(e.target.value);accept({})}}>{sizes.map(x=><option key={x}>{x}</option>)}</select></label>
+ <fieldset><legend>Also accepts · tap to cycle</legend><small>Once for alternate, twice for fallback, again to remove.</small>
+ <div className="choices">{sizes.filter(x=>x!==pref).map(x=><button type="button" className={also[x]?'selected':''} key={x} onClick={()=>accept({...also,[x]:((also[x]||0)+1)%3})}>{x}{also[x]?' +'+also[x]:''}</button>)}</div></fieldset>
+ <button disabled={block} className="primary">Preview request <ArrowRight/></button></form>:
+ <>
+ {focus&&<div className="panel space stack urgent"><h2>Urgent request</h2><p>{focus[0]} · {focus[1].point} accepts {Object.keys(focus[1].fit).join(' or ')}. {locked} destinations protected.</p><button className="primary" disabled={block} onClick={()=>review({op:'escalate',version,slot:focus[0]})}>Make {focus[0]} critical <ArrowRight/></button></div>}
+ <section className="panel donate">
+ <div className="intro"><div><h2>Try a donation</h2><p>{name==='three'&&remaining.length===1?'The last person needs a small. Should we take a '+({L:'large',M:'medium',S:'small',XL:'size XL',XS:'size XS',XXL:'size XXL'}[size])+'?':'Check where one jacket can go before you save it.'}</p></div><Jacket big size={size}/></div>
+ <form className="space stack" onSubmit={e=>{e.preventDefault();review({op:'donate',size,point,tag:tagId,version})}}>
+ <fieldset><legend>Jacket size</legend><div className="choices">{sizes.map(x=><button type="button" aria-pressed={x===size} key={x} onClick={()=>{choose(x);setMode('')}}>{x}</button>)}</div></fieldset>
+ <div className="fields"><label>Jacket tag<input value={tagId} maxLength={20} onFocus={e=>e.target.select()} onChange={e=>label(e.target.value.toUpperCase())}/></label>{location}</div>
+ <button className="primary" disabled={block}>Preview match <ArrowRight/></button>
+ </form>
+ <details className="intake"><summary><MessageSquareText/>English / Hinglish intake<ChevronDown/></summary>
+ <div className="stack"><input aria-label="Donation message" placeholder="Kashmere Gate pe 1 L jacket aaya hai" value={draft} onChange={e=>{parse(e.target.value);setMode('')}}/><button className="outline" disabled={block||!draft} onClick={interpret}>Read message</button><strong>{mode}</strong></div></details></section></>}
+ {name!=='two'&&<Evidence data={evidence}/>}
+ <footer>Saved plan · v{version} · {d.transactions} transactions</footer>
+ </aside>
+ </div></>
+}
+
+function Evidence({data}:{data:Obj[]}){
+ if(!data.length)return null
+ return <details className="evidence"><summary><Database/>Transaction evidence <ChevronDown/></summary>{data.map((o,i)=>{const x=o.diagnostics;return <div key={i}><strong>{x.database} · {x.tool||o.result.op}</strong><p>{x.actions.join(' + ')} · {x.mode} · v{x.versions?.join(' → ')||o.result.version} · {x.retries} retries · {x.elapsed_ms} ms</p>{x.drive_bytes&&<p>Drive {x.drive_bytes} B · Receipt {x.receipt_bytes} B (estimated)</p>}<small>{x.conditions?.join(' · ')} {x.reasons.join(' ')}</small></div>})}</details>
+}
+function Preview({d,p,intent,confirm,cancel,block}:{d:Drive,p:Drive,intent:Obj,confirm:()=>void,cancel:()=>void,block:boolean}){
+ const moves=entries(p.j).filter(([k,j])=>j.slot&&d.j[k]?.slot!==j.slot)
+ const steps=[]
+ let tag=intent.tag||moves[0]?.[0]
+ while(moves.length){
+  const idx=Math.max(0,moves.findIndex(([k])=>k===tag))
+  const [k,j]=moves.splice(idx,1)[0]
+  steps.push([k,j.size,j.slot]);tag=assigned(d)[j.slot]
+ }
+ const n=entries(p.r).length,b=count(p),a=count(d),locked=entries(d.j).filter(([,j])=>['IN_TRANSIT','DELIVERED'].includes(j.status))
+ const del=intent.op==='escalate'
+ return <section className="panel space stack preview"><div className="eyebrow">Preview · Not saved</div>
+ <h2>{a} of {entries(d.r).length} matched → {b} of {n} matched</h2>
+ {intent.op==='donate'&&<><strong>{intent.tag} · 1 × {intent.size} · {intent.point}</strong>
+ {b===a&&<p>{!entries(d.r).some(([,r])=>intent.size in r.fit)?'No request accepts '+intent.size+'.':locked.length?'The '+locked[0][1].size+' for '+locked[0][1].slot+' is locked. The waiting request cannot take this jacket.':'No additional request can be filled.'}</p>}</>}
+ {del&&<strong>Critical requests served {critical(d)} → {critical(p)} · {locked.length} protected</strong>}
+ {intent.op==='request'&&<p>{intent.slot} · {intent.priority} · {intent.point} · Prefers {intent.preferred}. Alternates {intent.alternate.join(', ')||'none'}. Fallbacks {intent.fallback.join(', ')||'none'}.</p>}
+ {steps.length>0&&<div><svg viewBox={'0 0 330 '+steps.length*36} role="img" aria-label={steps.map(([k,x,s])=>k+' '+x+' to '+s).join(', ')}>
+ {steps.map(([k,x,s],i)=><g key={k} transform={'translate(0 '+(36*i+18)+')'}><text x="0" y="5">{x} · {k}</text><path d="M129 0h78m-7 -6 7 6-7 6" stroke="#d95328" strokeWidth="2" fill="none"/><circle className="travel" style={{animationDelay:i*0.7+'s'}} r="4" cx="130" fill="#de592e"/><text x="218" y="5">Request {s}</text></g>)}</svg>
+ <small>{steps.map(([,x,s])=>x+' to '+s).join(' · ')}</small></div>}
+ <strong>{p.last.changed} assignment{p.last.changed===1?'':'s'} changed</strong>
+ {intent.op==='donate'&&<div className="compare"><b>Direct assignment {p.last.direct}/{n} · CoatBank {b}/{n}</b><small>Extra matches from rearranging this donation <b>+{b-p.last.direct}</b></small></div>}
+ {del&&<p>Waiting after this change · {entries(p.r).filter(([s])=>!assigned(p)[s]).map(([s])=>s).join(', ')}<br/>Protected · {locked.map(([k,j])=>k+' to '+j.slot).join(', ')}</p>}
+ <div className="line"><button disabled={block} className="outline" onClick={cancel}>Cancel</button><button className="primary grow" disabled={block} onClick={confirm}><Check/>Confirm {intent.op==='donate'?'donation':del?'urgency':'request'}</button></div></section>
+}
+createRoot(document.getElementById('root')!).render(<App/>)
