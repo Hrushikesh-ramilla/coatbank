@@ -1,0 +1,95 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: CoatBank drive and volunteer application
+Parameters:
+  Issuer:
+    Type: String
+  Audience:
+    Type: String
+  DriveAccess:
+    Type: String
+    Default: '{}'
+    NoEcho: true
+Resources:
+  CoatBankHttp:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Auth:
+        Authorizers:
+          Volunteer:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Ref Issuer
+              audience:
+                - !Ref Audience
+  CoatBankTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: PK, AttributeType: S}
+        - {AttributeName: SK, AttributeType: S}
+      KeySchema:
+        - {AttributeName: PK, KeyType: HASH}
+        - {AttributeName: SK, KeyType: RANGE}
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+  CoatBankFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .local/CoatBankLambda/
+      Handler: coatbank.api.handler
+      Runtime: python3.12
+      Timeout: 28
+      MemorySize: 1024
+      Environment:
+        Variables:
+          COATBANK_TABLE: !Ref CoatBankTable
+          COATBANK_ACCESS: !Ref DriveAccess
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+                - dynamodb:PutItem
+              Resource: !GetAtt CoatBankTable.Arn
+      Events:
+        ReadDrive:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CoatBankHttp
+            Path: /api/{drive}
+            Method: GET
+            Auth: {Authorizer: Volunteer}
+        Operate:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CoatBankHttp
+            Path: /api/{drive}/{operation}
+            Method: POST
+            Auth: {Authorizer: Volunteer}
+        Config:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CoatBankHttp
+            Path: /api/config
+            Method: GET
+        Site:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CoatBankHttp
+            Path: /
+            Method: GET
+        Assets:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CoatBankHttp
+            Path: /assets/{file}
+            Method: GET
+Outputs:
+  CoatBankUrl:
+    Value: !Sub https://${CoatBankHttp}.execute-api.${AWS::Region}.${AWS::URLSuffix}/
+  CoatBankTableName:
+    Value: !Ref CoatBankTable

@@ -1,0 +1,230 @@
+"""Run against an isolated CoatBankBrowser table on loopback only."""
+
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+url = "http://127.0.0.1:8077"
+evidence = Path("evidence")
+
+
+def start():
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "coatbank.api:app",
+            "--port",
+            "8077",
+            "--no-access-log",
+        ],
+        env=dict(
+            os.environ,
+            COATBANK_LOCAL="1",
+            COATBANK_TABLE="CoatBankBrowser",
+            COATBANK_MODEL="",
+        ),
+    )
+    for _ in range(100):
+        if proc.poll() != None:
+            raise RuntimeError("Isolated server did not start")
+        try:
+            urllib.request.urlopen(url + "/api/config").close()
+            return proc
+        except OSError:
+            time.sleep(0.15)
+    proc.terminate()
+    raise TimeoutError("Server startup")
+
+
+def browser(w):
+    try:
+        return w.chromium.launch(channel="chrome")
+    except Exception:
+        return w.chromium.launch()
+
+
+def check(b):
+    errors = []
+    expected = []
+    p = b.new_page(viewport={"width": 1280, "height": 720})
+    p.on("pageerror", lambda e: errors.append(str(e)))
+
+    def console(m):
+        if m.type == "error":
+            if any(
+                x in m.text
+                for x in ("401", "409", "ERR_FAILED", "ERR_INTERNET_DISCONNECTED")
+            ):
+                expected.append(m.text)
+            else:
+                errors.append(m.text)
+
+    p.on("console", console)
+    p.set_default_timeout(6000)
+    p.goto(url)
+
+    def btn(s):
+        return p.get_by_role("button", name=s, exact=True).first
+
+    def click(s):
+        btn(s).click()
+
+    def see(s):
+        expect(p.get_by_text(s, exact=False).first).to_be_visible()
+
+    def snap(s):
+        p.evaluate("document.fonts.ready")
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        p.screenshot(path=evidence / ("CoatBank-" + s + ".png"))
+
+    def reset():
+        click("Reset sample")
+        see("Sample reset.")
+
+    reset()
+    p.reload()
+    see("2 of 3 matched")
+    snap("desktop")
+    btn("Preview match").focus()
+    p.keyboard.press("Enter")
+    see("Direct assignment 2/3 · CoatBank 3/3")
+    see("2 assignments changed")
+    snap("preview")
+    click("Cancel")
+    click("XL")
+    click("Preview match")
+    see("No request accepts XL")
+    click("Cancel")
+    click("L")
+    click("Preview match")
+    q = b.new_page()
+    q.goto(url)
+    q.get_by_role("button", name="Claim", exact=True).first.click()
+    expect(q.get_by_text("1 in transit")).to_be_visible()
+    click("Confirm donation")
+    see("Review the updated preview")
+    see("for A is locked")
+    click("Cancel")
+    reset()
+    click("Preview match")
+    click("Confirm donation")
+    see("Donation saved")
+    p.reload()
+    see("3 of 3 matched")
+    click("Claim")
+    see("1 in transit")
+    click("Deliver")
+    see("1 delivered")
+    print("PASS opening, keyboard, XL, stale confirmation, frozen, reload, delivery")
+    click("Delhi winter drive")
+    reset()
+    click("Make R21 critical")
+    see("Critical requests served 0 → 1")
+    snap("Delhi")
+    click("Confirm urgency")
+    see("Urgency updated")
+    click("Two volunteers")
+    reset()
+    click("Claim the same jacket")
+    see("Already taken")
+    see("1 in transit")
+    snap("same")
+    click("Claim different jackets")
+    see("3 in transit")
+    p.get_by_text("Transaction evidence").click()
+    see("Strands Agents")
+    snap("different")
+    print("PASS Delhi escalation, two signed sessions, same and distinct claims")
+    click("Three jackets")
+    reset()
+    p.get_by_text("English / Hinglish intake").click()
+    p.get_by_label("Donation message").fill("Kashmere Gate pe 1 L jacket aaya hai")
+    click("Read message")
+    see("Local rules")
+    click("Preview match")
+
+    def lost(route):
+        response = route.fetch()
+        assert response.ok
+        route.abort()
+
+    p.route("**/three/save", lost, times=1)
+    click("Confirm donation")
+    see("Retry saved action")
+    see("Reply lost or delayed")
+    p.reload()
+    see("3 of 3 matched")
+    click("Retry saved action")
+    see("Original result recovered")
+    p.get_by_text("Transaction evidence").click()
+    see("TransactGetItems")
+    snap("replay")
+    p.route(
+        "**/api/three",
+        lambda r: r.fulfill(status=401, json={"detail": "Session expired."}),
+        times=1,
+    )
+    click("Refresh saved plan")
+    see("Session expired")
+    click("Reload")
+    see("Saved plan loaded")
+    p.context.set_offline(True)
+    click("Refresh saved plan")
+    see("Reload")
+    p.context.set_offline(False)
+    click("Reload")
+    see("Saved plan loaded")
+    print(
+        "PASS local rules, actual dropped response after commit, stable retry after reload, simulated 401, offline recovery"
+    )
+    p.set_viewport_size({"width": 390, "height": 844})
+    p.emulate_media(reduced_motion="reduce")
+    reset()
+    p.reload()
+    see("2 of 3 matched")
+    snap("phone")
+    click("Preview match")
+    see("2 assignments changed")
+    p.wait_for_timeout(200)
+    assert not p.locator(".travel").first.is_visible()
+    snap("phone-preview")
+    click("Cancel")
+    click("Fresh drive")
+    click("Add request")
+    p.locator("fieldset button").filter(has_text="M").first.click()
+    click("Preview request")
+    see("Alternates M")
+    click("Confirm request")
+    see("Request added")
+    click("S")
+    click("Preview match")
+    click("Confirm donation")
+    see("Donation saved")
+    snap("fresh")
+    assert not errors, errors
+    print(
+        "PASS 390px, reduced motion, fresh request and donation. Unexpected console/page errors",
+        len(errors),
+        "expected network messages",
+        len(expected),
+    )
+    print("Browser", b.version)
+
+
+if __name__ == "__main__":
+    proc = start()
+    try:
+        with sync_playwright() as w:
+            b = browser(w)
+            check(b)
+            b.close()
+    finally:
+        proc.terminate()
+        proc.wait()

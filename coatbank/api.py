@@ -1,94 +1,136 @@
-import time,os,secrets,json
-from pathlib import Path
+import json
+import os
+import secrets
+import time
 from contextlib import asynccontextmanager
-from fastapi import FastAPI,Request,Header,Depends,HTTPException,Response
-from fastapi.staticfiles import StaticFiles
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from mangum import Mangum
 from pydantic import Field
-from . import store,intake
-from .domain import Action,Input,apply,POINTS
 
-sessions={}
-db=None
+from . import intake, store
+from .domain import POINTS, Action, Input, apply
+
+sessions = {}
+db = None
+
+
 @asynccontextmanager
 async def lifespan(app):
     global db
     if db is None:
-        db=store.client()
+        db = store.client()
         if store.LOCAL:
             store.bootstrap(db)
     yield
 
-app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
-handler=Mangum(app)
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+handler = Mangum(app)
+
 
 @app.exception_handler(RequestValidationError)
-def invalid(request,exc):
-    return JSONResponse({"detail":"Check the tag, sizes and required fields."},status_code=422)
+def invalid(request, exc):
+    return JSONResponse(
+        {"detail": "Check the tag, sizes and required fields."}, status_code=422
+    )
+
 
 @app.get("/api/config")
 def config():
-    return dict(local=store.LOCAL,points=list(POINTS))
+    return dict(local=store.LOCAL, points=list(POINTS))
+
 
 if store.LOCAL:
+
     @app.post("/api/session")
-    def session(req:Request,volunteer:int=0):
-        if volunteer not in (0,1) or req.url.hostname not in ("localhost","127.0.0.1","testserver"):
+    def session(req: Request, volunteer: int = 0):
+        if volunteer not in (0, 1) or req.url.hostname not in (
+            "localhost",
+            "127.0.0.1",
+            "testserver",
+        ):
             raise HTTPException(403)
-        now=time.time()
-        for k,(_,expiry) in list(sessions.items()):
-            if expiry<now:
-                sessions.pop(k,None)
-        token=secrets.token_urlsafe()
-        sessions[token]=(f"demo{volunteer}",now+3600)
+        now = time.time()
+        for k, (_, expiry) in list(sessions.items()):
+            if expiry < now:
+                sessions.pop(k, None)
+        token = secrets.token_urlsafe()
+        sessions[token] = (f"demo{volunteer}", now + 3600)
         return dict(token=token)
 
-def access(name:str,req:Request,authorization:str=Header("")):
+
+def access(name: str, req: Request, authorization: str = Header("")):
     if name not in store.NAMES:
         raise HTTPException(404)
     if store.LOCAL:
-        actor,expires=sessions.get(authorization.removeprefix("Bearer "),(None,0))
-        if time.time()>=expires:
-            raise HTTPException(401,"Session expired.")
+        actor, expires = sessions.get(authorization.removeprefix("Bearer "), (None, 0))
+        if time.time() >= expires:
+            raise HTTPException(401, "Session expired.")
     else:
-        claims=req.scope.get("aws.event",{}).get("requestContext",{}).get("authorizer",{}).get("jwt",{}).get("claims",{})
-        actor=claims.get("sub")
+        claims = (
+            req.scope.get("aws.event", {})
+            .get("requestContext", {})
+            .get("authorizer", {})
+            .get("jwt", {})
+            .get("claims", {})
+        )
+        actor = claims.get("sub")
         if not actor:
-            raise HTTPException(401,"Sign in again.")
-        if name not in json.loads(os.getenv("COATBANK_ACCESS","{}")).get(actor,[]):
-            raise HTTPException(403,"Drive access required.")
+            raise HTTPException(401, "Sign in again.")
+        if name not in json.loads(os.getenv("COATBANK_ACCESS", "{}")).get(actor, []):
+            raise HTTPException(403, "Drive access required.")
     return store.digest(actor)
 
+
 @app.get("/api/{name}")
-def state(name:str,actor=Depends(access)):
-    d=store.read(db,name)
-    return dict(**store.public(d),summary=intake.summary(d),estimated_bytes=store.estimate(store.record(name,d)))
+def state(name: str, actor=Depends(access)):
+    d = store.read(db, name)
+    return dict(
+        **store.public(d),
+        summary=intake.summary(d),
+        estimated_bytes=store.estimate(store.record(name, d)),
+    )
+
 
 class Message(Input):
-    message:str=Field(min_length=1,max_length=200)
+    message: str = Field(min_length=1, max_length=200)
+
 
 @app.post("/api/{name}/parse")
-def draft(name:str,body:Message,actor=Depends(access)):
+def draft(name: str, body: Message, actor=Depends(access)):
     return intake.parse(body.message)
 
+
 @app.post("/api/{name}/preview")
-def preview(name:str,body:Action,actor=Depends(access)):
-    if body.op not in ("donate","escalate","request"):
+def preview(name: str, body: Action, actor=Depends(access)):
+    if body.op not in ("donate", "escalate", "request"):
         raise HTTPException(422)
-    d=store.read(db,name)
-    return store.public(apply(name,d,body,actor,store.cached(name,d))[0])
+    d = store.read(db, name)
+    return store.public(apply(name, d, body, actor, store.cached(name, d))[0])
+
 
 @app.post("/api/{name}/save")
-def save(name:str,body:Action,response:Response,actor=Depends(access),
-         idempotency_key:str=Header(min_length=1,max_length=100)):
-    if body.op=="reset" and (not store.LOCAL or name=="fresh"):
-        raise HTTPException(403,"Only local samples can reset.")
-    out=intake.dispatch(body,lambda m:store.mutate(db,name,actor,idempotency_key,m))
-    response.headers["X-CoatBank-Replay"]=str(out["replay"]).lower()
+def save(
+    name: str,
+    body: Action,
+    response: Response,
+    actor=Depends(access),
+    idempotency_key: str = Header(min_length=1, max_length=100),
+):
+    if body.op == "reset" and (not store.LOCAL or name == "fresh"):
+        raise HTTPException(403, "Only local samples can reset.")
+    out = intake.dispatch(
+        body, lambda m: store.mutate(db, name, actor, idempotency_key, m)
+    )
+    response.headers["X-CoatBank-Replay"] = str(out["replay"]).lower()
     return out
 
-static=Path(__file__).parent/"dist"
+
+static = Path(__file__).parent / "dist"
 if static.is_dir():
-    app.mount("/",StaticFiles(directory=static,html=True))
+    app.mount("/", StaticFiles(directory=static, html=True))

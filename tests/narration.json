@@ -1,0 +1,17 @@
+[
+[0,"The last person needs a small. Should we take a large? This is Coat Bank, a student packing list for a fictional winter drive."],
+[12,"Two of three requests have a match. A and B have higher priority, and both have their first choice. C only accepts small. Let's preview the large."],
+[24,"Follow the arrows. B accepts the large. That frees a medium for A, and the small goes to C. Giving the new jacket directly would leave C waiting."],
+[36,"Two assignments change. I'll confirm. All three now have a plan. Delivery is a separate step."],
+[45,"In our Delhi sample, twenty jackets cover twenty five requests. One is in transit, and one is delivered. Both destinations are protected."],
+[56,"Nizamuddin shelter urgently needs a jacket. Request twenty one accepts a medium. Jacket five moves from request five, which now waits."],
+[68,"Same total. One more critical request covered."],
+[74,"What if two volunteers pick the same jacket? These are separate local sessions, both sending real claims. Only one can take it."],
+[85,"The other sees the conflict and another jacket they can choose. Now let's claim different jackets. Both can go out."],
+[96,"Here are the actual writes. Each one checks the saved version. A stale writer reads the new plan before trying again."],
+[107,"Volunteers can also type in Hinglish. This message says one large jacket arrived at Kashmere Gate. Local rules read the size and point."],
+[118,"I check the draft, then confirm. This time our browser test drops the reply after the write."],
+[126,"The packing list already shows three matches. Watch the version and transaction count when I retry the same action."],
+[135,"The AWS Strands Agents tool calls our Python service. Dynamo D B Local returns the saved receipt. The count stays the same. No second jacket."],
+[148,"Three planned, zero delivered. That's the sample result. Coat Bank helps volunteers decide what fits and who has taken it."]
+]
