@@ -15,3 +15,16 @@ samconfig.toml
 *.mp4
 *.wav
 dynamodb-local-metadata.json
+.ruff_cache/
+.coverage
+htmlcov/
+test-results/
+*.webm
+*.mov
+*.p12
+*.pfx
+*.jks
+.aws/
+*.tsbuildinfo
+.DS_Store
+Thumbs.db

@@ -1,4 +1,4 @@
-import React, { useState as state, useEffect, useRef } from "react";
+import { useState as state, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
@@ -17,7 +17,6 @@ import {
   RefreshCw,
   X,
   Shirt,
-  MapPin,
 } from "lucide-react";
 import { Jacket } from "./Jacket";
 import "@fontsource-variable/inter";
@@ -1008,12 +1007,12 @@ function Preview({
             <p>
               {!entries(d.r).some(([, r]) => intent.size in r.fit)
                 ? "No request accepts " + intent.size + "."
-                : locked.length
+                : locked.length && a < n
                   ? "The " +
                     locked[0][1].size +
                     " for " +
                     locked[0][1].slot +
-                    " is locked. The waiting request cannot take this jacket."
+                    " is locked. No additional request can be filled."
                   : "No additional request can be filled."}
             </p>
           )}

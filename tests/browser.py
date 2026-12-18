@@ -10,7 +10,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 url = "http://127.0.0.1:8077"
-evidence = Path("evidence")
+evidence = Path(".local/browser")
 
 
 def start():
@@ -51,7 +51,9 @@ def browser(w):
 
 
 def check(b):
+    evidence.mkdir(parents=True, exist_ok=True)
     errors = []
+    failures = []
     expected = []
     p = b.new_page(viewport={"width": 1280, "height": 720})
     p.on("pageerror", lambda e: errors.append(str(e)))
@@ -68,6 +70,20 @@ def check(b):
 
     p.on("console", console)
     p.set_default_timeout(6000)
+
+    def watch(page):
+        page.on(
+            "requestfailed",
+            lambda req: failures.append((req.url.split("?")[0], req.failure)),
+        )
+        page.on(
+            "response",
+            lambda res: failures.append((res.url.split("?")[0], res.status))
+            if res.status >= 400
+            else None,
+        )
+
+    watch(p)
     p.goto(url)
 
     def btn(s):
@@ -105,6 +121,9 @@ def check(b):
     click("L")
     click("Preview match")
     q = b.new_page()
+    watch(q)
+    q.on("pageerror", lambda e: errors.append(str(e)))
+    q.on("console", console)
     q.goto(url)
     q.get_by_role("button", name="Claim", exact=True).first.click()
     expect(q.get_by_text("1 in transit")).to_be_visible()
@@ -161,10 +180,12 @@ def check(b):
     see("Reply lost or delayed")
     p.reload()
     see("3 of 3 matched")
+    saved = p.locator("footer").inner_text()
     click("Retry saved action")
     see("Original result recovered")
     p.get_by_text("Transaction evidence").click()
     see("TransactGetItems")
+    expect(p.locator("footer")).to_have_text(saved)
     snap("replay")
     p.route(
         "**/api/three",
@@ -208,6 +229,21 @@ def check(b):
     click("Confirm donation")
     see("Donation saved")
     snap("fresh")
+    expected_failures = [
+        (url + "/api/three/save", 409),
+        (url + "/api/two/save", 409),
+        (url + "/api/three/save", "net::ERR_FAILED"),
+        (url + "/api/three", 401),
+        (url + "/api/three", "net::ERR_INTERNET_DISCONNECTED"),
+    ]
+    actual = [(u, s) for u, s in failures if s != "net::ERR_ABORTED"]
+    assert actual == expected_failures, actual
+    print(
+        "Expected request failures",
+        len(actual),
+        "unexpected failures",
+        len(failures) - len(actual),
+    )
     assert not errors, errors
     print(
         "PASS 390px, reduced motion, fresh request and donation. Unexpected console/page errors",

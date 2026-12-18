@@ -62,6 +62,8 @@ def test_replay(db):
     with ThreadPoolExecutor(6) as pool:
         answers = list(pool.map(lambda _: send("A", donate()), range(6)))
     assert sum(not a["replay"] for a in answers) == 1
+    independent = create(db)
+    assert not s.mutate(db, independent, "A", "req-1", donate())["replay"]
     assert send("B", donate(1, "Y"))["result"]["version"] == 2
     assert send("A", donate())["result"]["version"] == 1
     status(422, send, "A", donate(0, "Y"))
@@ -332,3 +334,5 @@ def test_access(db, monkeypatch):
         monkeypatch.setenv("COATBANK_ACCESS", '{"a":["three"]}')
         assert api.access("three", req, "") == s.digest("a")
         status(403, api.access, "two", req, "")
+        monkeypatch.setenv("COATBANK_ACCESS", '{"a":"three-extra"}')
+        status(403, api.access, "three", req, "")

@@ -82,7 +82,13 @@ def access(name: str, req: Request, authorization: str = Header("")):
         actor = claims.get("sub")
         if not actor:
             raise HTTPException(401, "Sign in again.")
-        if name not in json.loads(os.getenv("COATBANK_ACCESS", "{}")).get(actor, []):
+        # A malformed string here would make "in" test substrings, not drive IDs.
+        try:
+            scopes = json.loads(os.getenv("COATBANK_ACCESS", "{}"))
+        except ValueError:
+            scopes = {}
+        grants = scopes.get(actor) if isinstance(scopes, dict) else None
+        if not isinstance(grants, list) or name not in grants:
             raise HTTPException(403, "Drive access required.")
     return store.digest(actor)
 

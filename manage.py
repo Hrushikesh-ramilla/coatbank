@@ -34,11 +34,11 @@ def listening(port):
 
 
 def owned(service):
-    import psutil
-
     path = home / (service + ".pid")
     if not path.exists():
         return None
+    import psutil
+
     try:
         p = psutil.Process(int(path.read_text().strip()))
         mark = "DynamoDBLocal.jar" if service == "db" else "coatbank.api:app"
@@ -94,8 +94,11 @@ def database():
         8765,
         "java",
         "-Djava.library.path=.local/DynamoDBLocal_lib",
-        "-jar",
-        str(jar),
+        "-cp",
+        os.pathsep.join([str(jar), ".local/DynamoDBLocal_lib/*"]),
+        "tools/CoatBankLocal.java",
+        "-cors",
+        "http://127.0.0.1:8076",
         "-sharedDb",
         "-dbPath",
         ".local",
@@ -106,7 +109,7 @@ def database():
 
 
 def frontend():
-    run(npm, "--prefix", "web", "ci", "--no-audit", "--no-fund")
+    run(npm, "--prefix", "web", "ci", "--prefer-offline", "--no-audit", "--no-fund")
     run(npm, "--prefix", "web", "run", "build")
 
 
@@ -216,10 +219,7 @@ def main():
 
 
 if __name__ == "__main__":
-    if (
-        sys.prefix != str(py.parent.parent.resolve())
-        and Path(sys.prefix).resolve() != py.parent.parent.resolve()
-    ):
+    if Path(sys.prefix).resolve() != py.parent.parent.resolve():
         if not py.exists():
             run("uv", "venv", "--python", "3.12", ".venv")
         if task != "teardown":
