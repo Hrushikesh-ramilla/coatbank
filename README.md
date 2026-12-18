@@ -1,99 +1,198 @@
 # CoatBank
 
-A student volunteer has a large jacket. The last waiting request accepts only small. Should the volunteer take it?
+A packing list for winter donation drives that finds better jacket matches and keeps two volunteers from claiming the same pickup.
 
-![CoatBank desktop sample](evidence/CoatBank-desktop.png)
+[Quick start](#quick-start) · [2:48 demo guide](docs/demo/README.md) · [Architecture](#architecture) · [Tests and timings](#verification-and-benchmarks)
 
-## Run on your machine
+## The problem
 
-Use Python 3.12, uv, Node 22.13 or newer with npm, Java 17 or newer and Chrome. Start in the project root. The first run downloads dependencies and the official [DynamoDB Local JAR](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.DownloadingAndRunning.html). No AWS account is needed for this path.
+The last person waiting needs a small. Someone just donated a large. Should the volunteer take it?
+
+**Yes, if two people who already have a match can change sizes.** B accepts the large, which frees a medium for A. A's small can now go to C.
+
+| Request | Acceptable sizes | Before | Give out only the new jacket | Rearrange the plan |
+|---|---|---|---|---|
+| A | S or M | S | S | M |
+| B | M or L | M | M | L |
+| C | S only | Waiting | Waiting | S |
+| **Matched** | | **2 of 3** | **2 of 3** | **3 of 3** |
+
+These are fictional requests. All three jackets are still on the packing table.
+
+## Demonstration
+
+![Donation preview showing L to B, M to A and S to C](docs/images/CoatBank-preview.png)
+
+**Three jackets.** The preview compares a direct assignment with two changes to the saved plan. Confirm to save the new destinations.
+
+![Two separate sessions compete for CB-001](docs/images/CoatBank-same.png)
+
+**Two volunteers.** One claim succeeds. The other volunteer sees a different pickup they can choose to claim.
+
+<details>
+<summary>Delhi winter drive · What changes when a shelter request becomes critical?</summary>
+
+![Delhi escalation for R21](docs/images/CoatBank-Delhi.png)
+
+CB-005 moves from R05 to R21. Five people still wait. One jacket in transit and one delivered jacket keep their destinations.
+
+</details>
+
+<details>
+<summary>Transaction evidence · Two distinct claims and a recovered donation</summary>
+
+![CB-002 succeeds after one retry and CB-003 succeeds immediately](docs/images/CoatBank-different.png)
+
+In this run CB-003 committed first. The other claim retried once after a stale version. Ordering varies between runs.
+
+![Saved donation result retrieved by TransactGetItems at version 3](docs/images/CoatBank-replay.png)
+
+In a separate drive the browser lost a successful donation reply. The retry read the receipt. The footer stayed at v3 and three transactions. The [recorded run](docs/demo/donation-trace.txt) started one version later.
+
+</details>
+
+## How it works
+
+1. Record an anonymous request with a preferred size and any acceptable alternatives. Give each physical jacket a unique tag.
+2. Enter a donation manually or check a draft from a message. Preview the changes, then confirm. If the drive changed, review the new preview.
+3. Claim a planned pickup before leaving. Mark it delivered at the same destination. A waiting request can become critical without moving jackets that have already left.
+
+**Matched** counts requests with a jacket in any of three states. **Planned** means the destination can still change. **In transit** means a volunteer has claimed it. **Delivered** records a completed handoff. An **available** jacket has no destination.
+
+## Architecture
+
+```mermaid
+flowchart TB
+  UI[React and TypeScript] -->|Same origin| API[FastAPI on Uvicorn]
+  API <-->|Draft| Parser[Local message parser]
+  API -->|Donation, escalation, claim| Tools[Strands Agents tools]
+  Tools -->|Validated action| Service[Python mutation service]
+  API -->|Other writes| Service
+  API -->|Preview| Domain[Drive rules and allocation solver]
+  Service --> Domain
+  Service -->|boto3 transactional reads and writes| DB[(DynamoDB Local)]
+  DB --- State[Versioned drive state]
+  DB --- Receipts[Action receipts]
+```
+
+The [API](coatbank/api.py) serves the compiled frontend and checks drive access. [Drive rules](coatbank/domain.py) apply an action to a copy of the state. The [solver](coatbank/solver.py) returns a plan. The [store](coatbank/store.py) publishes the new graph cache only after a successful commit. The database is authoritative.
+
+## Where AWS fits
+
+- **Strands Agents** provides the typed [tool dispatch](coatbank/intake.py). Both manual and message-based donations use the same confirmed action. The server checks the tool arguments against that action. The local English/Hinglish parser uses explicit rules for one jacket, size and collection point. It cannot commit a donation.
+- **DynamoDB Local** runs the transaction API on the laptop. Keeping the pickup list and receipt in a single transaction lets a volunteer safely recover a missing confirmation. The [capture trace](docs/demo/donation-trace.txt) follows CB-003 through both calls.
+- **AWS SAM** validates and builds the optional [Lambda package](template.yaml) locally. The demo uses no deployed AWS services or Bedrock inference. See [deployment boundaries](docs/operations.md) for the optional JWT and model configuration.
+
+## Allocation algorithm
+
+The solver reserves in-transit and delivered pairs and removes them from the optimization first. Every remaining jacket and request has capacity one. A path runs from source to jacket to eligible request to sink. An omitted size has no edge. Each used edge exposes a reverse edge with the opposite cost, including when that cost is zero.
+
+The solver maximizes **matches**, then **Critical, High and Standard counts** in that order, then minimizes **total fit penalty**, **total distance** and **lost existing pairs**, in order. Preferred, alternate and fallback sizes cost 0, 1 and 2. Distance is the difference between two positions on a fictional line in whole kilometres.
+
+In the opening example the augmenting path is **L → B → M → A → S → C**. Traversing B → M and A → S releases the old pairs. The new assignment costs two fit points, but matching C takes priority. The direct comparison keeps every pair and scans waiting requests in arrival order for this donation alone.
+
+**Fresh solve.** Successive shortest paths increase flow until no augmenting path remains. A unit charge on each new pair maximizes retained pairs at fixed flow. Changes to urgency, requests, locks or cost bounds trigger a fresh solve.
+
+**One donation.** With unchanged bounds, the solver clones a versioned residual graph or reconstructs the exact saved plan on a cache miss. It searches from the new jacket. At equal cost, fewer hops break fewer pairs. Without more flow it accepts only a strictly cheaper replacement. A second search may repair potentials. Sorted IDs and heap ordering resolve remaining ties. Invalid residual checks trigger a fresh solve.
+
+<details>
+<summary>Integer cost bounds, correctness checks and complexity</summary>
+
+Let N bound the number of pairs and D bound the distance. They start at 500 and 100 and expand before solving. Let q be 1 for a fresh solve and 0 for the reusable graph. For B = N + 1, the implementation uses
+
+```text
+distance weight = 1 + q × N
+fit weight      = 1 + N × (D × distance weight + q)
+urgency unit    = 1 + N × (2 × fit weight + D × distance weight + q)
+```
+
+Each unit outweighs every possible lower-order cost combined. The urgency prices in these units are 0 for Critical, B(B − 1) for High and B² − 1 for Standard. At fixed flow these are equivalent to maximizing rewards of B², B and 1. One extra higher-priority match dominates up to N lower-priority substitutions.
+
+For J movable jackets, R open request slots, F units of flow, V vertices and E forward edges including supply and demand, space is O(V + E). Construction scans sorted requests for each jacket, costing O(J log(J + 1) + (J + 1)R log(R + 1) + V + E). A fresh solve adds O((F + 1)(V + E) log V) for heap searches and O(VE) for installing the reusable plan with Bellman–Ford potentials.
+
+A warm insertion clones the graph, sorts the new row and runs at most two heap searches, O(R log(R + 1) + (V + E) log V). A cold insertion also pays for construction and installation. These bounds exclude persistence and retries. Checks cover flow conservation, unique destinations, locked slots, no remaining augmenting path and nonnegative residual reduced costs. The [independent oracle](tests/test_solver.py) checks small examples experimentally. There is no formal verification claim.
+
+</details>
+
+## Concurrency and reliability
+
+**Same jacket.** Two volunteers see CB-001. The first successful claim locks its destination. A second writer reading the new state gets HTTP 409. If both read the old version, the stale write fails its condition and the server rechecks the claim. A suggested alternative still needs a volunteer to claim it.
+
+**Different jackets.** Even unrelated claims share a drive version. A losing writer rereads and retries if its pickup is still valid. The server allows six attempts with jitter, then checks once more for a receipt. A busy drive can return HTTP 503 with `Retry-After`. A stale preview requires a new review.
+
+**Lost reply.** A version tells the browser that something changed. It cannot say which action succeeded. The browser saves the intent and key in session storage before sending.
+
+```mermaid
+sequenceDiagram
+  participant V as Volunteer
+  participant P as Python service
+  participant D as DynamoDB Local
+  V->>P: Confirm donation with key K
+  P->>D: TransactGetItems for state and receipt
+  D-->>P: Version 3, no receipt
+  P->>D: TransactWriteItems
+  Note over P,D: Put receipt if absent or expired<br/>Update drive only if version is 3
+  D-->>P: Committed version 4
+  P--xV: Reply lost
+  V->>P: Retry same donation with K
+  P->>D: TransactGetItems
+  D-->>P: Saved receipt and current state
+  P-->>V: Original result, replay true
+```
+
+The receipt key hashes the drive, caller and action key. A separate fingerprint covers the drive, caller and validated intent. A different payload on a live key returns 422. A matching retry returns the original result even after unrelated commits. The UI reloads current state separately. Receipts expire after 24 hours regardless of delayed TTL deletion. Unique physical tags still prevent a second donation under the same tag within the drive.
+
+## Quick start
+
+From the repository root, use Windows PowerShell outside an active virtual environment. Install Python 3.12 with the Windows launcher, uv, Node.js 22.13+ with npm, and a full JDK 17+ with Java on PATH. Use Chrome for browser verification. The [tested versions](docs/verification/README.md) are the reference configuration.
 
 ```powershell
 py -3.12 manage.py up
 ```
 
-Open [CoatBank](http://127.0.0.1:8076). Use an ordinary terminal outside any active virtual environment so the launcher can create and sync its own .venv. Mac and Linux users can use Make with Python 3.12. If Chrome is unavailable, install Chromium with the project interpreter and `-m playwright install chromium`.
+This command installs the locked Python and npm dependencies, builds the frontend, downloads and checks DynamoDB Local, starts both services and initializes missing drives. Allow internet access for installation. No AWS login, credentials or environment file are needed. Leave optional model settings unset.
 
-| Make | Windows PowerShell | Purpose |
-|---|---|---|
-| make up | py -3.12 manage.py up | Build the frontend and start both local processes |
-| make seed | py -3.12 manage.py seed | Create only missing drives |
-| make reset | py -3.12 manage.py reset | Replace the three fictional samples, keep Fresh drive |
-| make test | py -3.12 manage.py test | Solver, service and DynamoDB Local checks |
-| make verify | py -3.12 manage.py verify | Add build, benchmarks, browser and SAM checks |
-| make package | py -3.12 manage.py package | Prepare the Linux package and check SAM locally |
-| make deploy | py -3.12 manage.py deploy | Guided paid AWS deployment, only after approval |
-| make teardown | py -3.12 manage.py teardown | Stop local servers and keep the database |
+Open [http://127.0.0.1:8076](http://127.0.0.1:8076). Choose **Three jackets**, preview L, then confirm and reload. Try making R21 critical in **Delhi winter drive**. In **Two volunteers**, claim the same jacket, then different jackets. For message intake, reset Three jackets and try *Kashmere Gate pe 1 L jacket aaya hai*. The [demo guide](docs/demo/README.md) includes the controlled failure cases.
 
-Local FastAPI runs under Uvicorn on 127.0.0.1:8076 and uses boto3 with dummy keys and http://127.0.0.1:8765. The official JAR uses a shared database under .local. Keep its port behind a firewall on a trusted development machine. It has no production security. Use one app process. The demo issues temporary local credentials to two fictional volunteers. Anyone with local access can use both. Keep real names, phone numbers, health data and real beneficiaries out of these examples. See .env.example for the process environment. No .env loader or AWS login is required.
+| PowerShell | Effect |
+|---|---|
+| `py -3.12 manage.py seed` | Create missing drives only |
+| `py -3.12 manage.py reset` | Replace the three samples, preserving Fresh drive |
+| `py -3.12 manage.py teardown` | Stop both local processes and keep the database |
+| `py -3.12 manage.py up` | Start again with saved state |
 
-Logs are in .local/api.log and .local/db.log. Restart after backend changes with teardown and up. For frontend development use `npm --prefix web run dev` alongside the API. The Vite proxy keeps the same API paths. Reset sample writes a new version. The button does not delete older receipts. Fresh drive is a separate persistent drive. It starts empty on first use.
+**Troubleshooting.** Check `.local/api.log` and `.local/db.log`. Free ports 8076 and 8765 before starting. Verification also uses 8077. Run teardown from the checkout that started the server. If Java cannot launch the source file, check that a full JDK is active. If the first download fails, check network access and rerun up. Keep the archive checksum check in place.
 
-## Five-minute walkthrough
+## Verification and benchmarks
 
-1. Open Three jackets. S fits A, M fits B and C waits. All distances are zero. A and B have High priority and explicitly accept M and L respectively with penalty 1. C is Standard and accepts only S. Preview L, then confirm. Follow L to B, M to A and S to C. Reload to verify. The plan now covers three requests. Nothing has been delivered.
-2. Reset. Preview XL and cancel. Claim CB-001 for A. Preview L again. A's small cannot move. Mark the in-transit jacket delivered using Deliver.
-3. In Delhi winter drive, make R21 critical. CB-005 moves from R05. Five still wait, and two destinations stay protected. The list separates plans from transit and delivery.
-4. In Two volunteers try the same jacket, then different jackets. Each column uses a separate session. Expand the transaction evidence to see actual successful writes and retries. A suggestion is another available packing task. Only a volunteer can claim it.
-5. In Fresh drive, add a request. Enter an anonymous slot ID and only sizes that are acceptable. One tap adds a penalty of 1, two add 2, three remove that size. Each shelter slot needs a separate ID. Try English / Hinglish intake with “Kashmere Gate pe 1 L jacket aaya hai”. Check one jacket, size L and the point. Enter the physical tag, preview, confirm, claim and deliver. Reuse the same tag only for the same physical jacket.
-
-## How the parts fit
-
-```mermaid
-flowchart LR
-  Browser[React + TypeScript + Tailwind] --> Local[Uvicorn on loopback]
-  Browser --> Gateway[HTTP API + JWT]
-  Gateway --> Lambda[Lambda + Mangum]
-  Local --> API[FastAPI + Pydantic]
-  Lambda --> API
-  API --> Draft[Local rules or Strands + Bedrock draft]
-  API --> Tool[Confirmed Strands tools]
-  Tool --> Service[Mutation service]
-  API --> Service
-  Service --> Solver[Exact matching and disposable cache]
-  Service --> DB[(CoatBank DynamoDB via boto3)]
+```powershell
+py -3.12 manage.py test
+py -3.12 manage.py verify
 ```
 
-The server checks drive access before reading receipts or accepting commands. Only local mode has the sample session endpoint and reset controls. In live mode, API Gateway validates JWTs and the handler checks the verified subject against the drive allowlist. The UI accepts a bearer token in memory. A deployed identity provider and token acquisition are external setup steps.
+The first command runs the Python suite. The second includes it and adds the frontend build, benchmarks, Chrome workflows, SAM lint, Linux packaging and file checks. See the [run record and optional Linux smoke check](docs/verification/README.md).
 
-**Intake.** The parser supports one donation with an explicit quantity, size and one named point. The typed Strands tools handle donations, urgency, claims and a read-only summary. Manual and intake confirmation go through the same service. The local demo runs real Strands tool dispatch without a hosted model. With COATBANK_MODEL set to an accessible Bedrock model ID and appropriate region and credentials, a Strands structured output must agree with the explicit draft. Missing or conflicting information asks for clarification. Errors keep local rules available. The model has no write permission. A server tool accepts only the exact confirmed action. The deployment template grants no Bedrock access by default. No live model call was verified.
+- **20 tests passed**, with one test-client deprecation warning. The oracle compared objective tuples across 1,000 seeded sequences, including 4,000 warm insertions, 1,000 cold insertions and 1,000 fresh escalations.
+- **20 competing claims** on one jacket gave one commit and 19 conflicts. **10 distinct claims** all committed with 27 internal retries in this run. A controlled pair forced one retry. Six forced stale writes returned 503, followed by success and replay with the same key.
+- **40 receipt reads** after one donation took 8.219 ms median and 10.107 ms p95 through the local Python store. The version stayed unchanged.
+- **Chrome** exercised the sample drives, confirmed recovery after dropping a real reply, and checked a 390 px viewport. There were zero unexpected request, console or page errors.
 
-**Data.** Each table partition key is CoatBank# plus a drive ID. STATE holds a numeric version and compact UTF-8 JSON with bounds, jacket tags, anonymous requests in arrival order, location coordinates, destinations, statuses, hashed actor references for movements, transaction count and timestamps. One bundle is one physical jacket. RECEIPT# plus a SHA-256 hash of the drive, caller and action key holds a compact result, status, intent fingerprint, creation time and expires_at in epoch seconds. TTL cleanup may lag. Replay stops after 24 hours even if the item remains. Tag uniqueness lasts for the life of the drive independently of receipts. Reset replaces a fictional drive's contents.
+[Solver timings](tests/bench.py) in **milliseconds, median / p95**, Windows 11, CPython 3.12.14. Each cell uses 40 trials of the same fully compatible input. Start with one fewer jacket than requests and add one L. The timer excludes input copying, browser, network and storage. It includes solver setup, graph cloning or reconstruction, validation and status updates. Direct assignment only scans for a waiting match and cannot rearrange pairs.
 
-Flat item estimates include UTF-8 attribute names and values, 32 bytes per field and a 1,024 byte reserve. Either estimate at or above 345,000 bytes is rejected before commit. There is also an input cap of 1,200 jackets and 1,200 slots. These are safety limits, not tested throughput figures. This design suits small student drives. Every mutation contends on one document and rewrites it. A large or busy drive could exceed the Lambda time or memory budget much sooner.
-
-**Concurrency.** TransactGetItems reads the receipt and current drive together. Replaying a matching key returns the original result, even after unrelated writes. Changing the payload on a live key gives 422. The UI reloads the latest state separately. A stale confirmation needs a new preview. A competing claim gives 409. A conditional receipt Put and a version-checked drive Update commit together. A rebuilt transaction has a fresh SDK token. SDK automatic retries are disabled. Six attempts use full jitter capped at 250 ms. The server rereads after ambiguous failures, even without cancellation images. After the sixth failure it reconciles once more and may return 503 with Retry-After. The browser saves the same intent and action key in session storage before sending. Retry on the same tab and drive. Closing the tab loses pending keys.
-
-**Matching.** Source, jacket, eligible request and sink form a capacity-one network. The solver maximizes matches, then counts served at Critical, High and Standard in order. It minimizes summed fit penalty, whole kilometres, then lost old pairs. Stable IDs resolve ties. A preferred size costs 0, an alternate 1 and an explicit fallback 2. Omitted sizes have no edge. Distances are absolute differences along a fictional line in kilometres, not map routes. Minimizing total penalty does not guarantee the greatest number of exact sizes.
-
-The integer weights in coatbank/solver.py start with N=500 and D=100. Each higher weight dominates the maximum sum below it. Bounds grow before a solve. Fresh solves use successive shortest paths and charge one extra unit per new pair. At fixed flow that maximizes retained old pairs. IN_TRANSIT and DELIVERED consume one jacket and one slot each before solving. Only AVAILABLE and PLANNED supply can move. Claim validates eligibility and the committed destination. Delivery preserves it and ends the journey.
-
-One new jacket on unchanged costs uses a static residual graph. An augmenting path can displace existing pairs, including via zero-cost reverse arcs. The shortest hop count at equal cost minimizes disruption for this insertion. Without more flow, only a strictly cheaper replacement is taken. A second distance search can repair potentials. The two-search bound excludes rebuilding, checking, database work and retries. Cache entries are versioned and only published after commit. A cold start installs the saved plan exactly, computes feasible potentials with Bellman–Ford and validates it. Invalid optimality triggers a fresh solve with the event. Changes to urgency, requests, bounds or locks also solve fresh.
-
-For each donation, direct assignment keeps every saved pair, then gives the same jacket to the first eligible waiting slot in arrival order. The preview compares that one event with allowing swaps. No whole-drive gain is inferred.
-
-## Measurements and checks
-
-Windows 11, CPython 3.12.2. The table gives **median / p95 milliseconds** over 40 trials per cell on this machine. Each graph was fully compatible. The clock starts after cloning the input and ends on return from solve, including graph setup, graph cloning or cold installation, feasibility checks, status updates and any static rebuild. Direct comparison times only the scan. These figures exclude browser, network and persistence. Open Transaction evidence for per-request database timing and retry counts.
-
-| Dimensions | Edges | Fresh | Warm | Cold | Direct |
+| Jackets × requests | Eligible pairs | Fresh | Warm insertion | Cold insertion | Direct |
 |---|---:|---:|---:|---:|---:|
-| 25 × 25 | 625 | 17.5612 / 27.9747 | 1.7470 / 1.9576 | 3.5807 / 6.2097 | 0.0091 / 0.0146 |
-| 40 × 40 | 1,600 | 63.5853 / 103.7279 | 4.4610 / 7.1292 | 8.6325 / 14.1779 | 0.0123 / 0.0195 |
+| 25 × 25 | 625 | 17.520 / 18.854 | 1.711 / 1.873 | 3.407 / 3.735 | 0.0086 / 0.0118 |
+| 40 × 40 | 1,600 | 70.885 / 90.394 | 4.646 / 5.313 | 9.345 / 12.726 | 0.0120 / 0.0278 |
 
-See [evidence](evidence/README.md) for commands, environment, failure recovery, screenshots and scope. The independent oracle enumerates every assignment on 1,000 seeded small drives. It compares the objective tuple directly after each event. The lost-response check discards a real success, then repeats the same request. The original receipt comes back and the version changes only once.
+## Engineering trade-offs and limitations
 
-## Optional AWS deployment
+- One drive document makes the whole plan easy to validate atomically. Every write rewrites it and competes on one version. The application rejects estimated drive or receipt sizes at 345,000 bytes and caps each collection at 1,200 entries. Dense graphs can exhaust resources well below those limits.
+- Stability applies to the current update. Several donations can move a jacket repeatedly. Minimizing total fit penalty can also trade one exact fit for several acceptable alternatives.
+- Retries are bounded. Recover pending actions in the same tab and drive. Closing the tab can lose the key. A sample reset replaces its contents and advances the version without purging old receipts.
+- Local sessions are for a trusted machine. Use fictional data only. The parser handles a narrow message format. The samples provide no evidence of field adoption, actual travel times or real deliveries.
 
-The local demo already uses an event-listed open-source AWS project. Provisioning cloud resources can cost money. Only run these steps with the account owner's approval.
+## AI tools and attribution
 
-1. Run package. The launcher builds the React assets, stages pinned CPython 3.12 x86-64 Linux wheels with uv, runs SAM lint and build and restores native libraries omitted by SAM's source copier. Use the resulting .aws-sam/CoatBankBuild/template.yaml. A bare sam build misses this step.
-2. Prepare a JWT issuer, audience and authorized subject IDs. Run deploy with a chosen AWS profile and region. Supply Issuer, Audience and DriveAccess as a JSON mapping such as `{"example-subject":["fresh"]}`. Keep the real mapping private. The default grants nobody access. Review changes, permissions, public static site exposure and costs before confirming. The table uses on-demand billing and TTL. The function can get, put and update items in that table. The gateway protects the drive routes.
-3. With separate operator permissions, unset COATBANK_LOCAL, set COATBANK_TABLE to the stack's CoatBankTableName output and use `py -3.12 manage.py cloud-seed` or `make cloud-seed`. This only creates missing records. Open the CoatBankUrl output. Sign in using a valid JWT. Test that unauthorized reads fail and a scoped actor can use Fresh drive. Synthetic two-person sessions and resets stay local.
-4. For cloud teardown, back up any needed data, then use `sam delete --stack-name CoatBank --region YOUR_REGION` in the same account and review the prompts. This can delete the table. Check the deployment bucket, logs and any separately provisioned identity service for remaining resources. Local teardown never deletes a stack.
+The organizer's [Winter Hacks ideas](https://www.wemakedevs.org/aws/winter) include the related **Blanket Run** prompt. The project owner supplied the volunteer scenarios, objective order, cost equations and test brief. ChatGPT assisted with planning. OpenAI Codex implemented, tested and documented CoatBank and automated demo capture. The approved edit uses FFmpeg and the local Kokoro-82M synthetic voice af_heart. The jacket SVGs and hanger mark were drawn in code for CoatBank.
 
-## Credits
-
-The volunteer story, objective order, cost equations and test brief were supplied by the project owner. No separate CoatBank_Checks.py was supplied. ChatGPT assisted with planning. OpenAI Codex implemented, tested and documented the project. The jacket SVGs and hanger mark were drawn in code for CoatBank. The local demo uses Microsoft Heera synthetic speech and FFmpeg. No real donations, beneficiary data, testimonials or community impact are claimed.
-
-Dependencies retain their own licenses. React, Vite, Tailwind, FastAPI, Pydantic and Mangum use MIT. TypeScript, boto3, Strands Agents, Playwright and AWS SAM CLI use Apache-2.0. Lucide uses ISC with portions under MIT. Inter uses the SIL Open Font License. DynamoDB Local is downloaded separately under its bundled Amazon license. See the pinned dependency files for versions. The project owner has not selected a license for the original project code.
+React, Vite, Tailwind, FastAPI, Pydantic and Mangum use MIT. TypeScript, boto3, Strands Agents, Playwright and AWS SAM CLI use Apache-2.0. Lucide uses ISC with portions under MIT. Inter uses the SIL Open Font License. [DynamoDB Local](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.DownloadingAndRunning.html) downloads separately under its bundled Amazon license. See the [frontend](web/package-lock.json), [local Python](requirements.lock) and [Lambda](lambda.lock) locks. No license has been selected for the original project code.

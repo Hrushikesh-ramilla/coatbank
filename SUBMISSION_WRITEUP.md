@@ -1,19 +1,37 @@
 # CoatBank
 
-**Should we take a large if the last person needs a small?**
+**A winter drive packing list that finds a jacket for more people and keeps two volunteers from claiming the same pickup.**
 
-Students packing winter donations have to decide who can use each jacket and whether somebody has already taken it for delivery. A list of sizes alone misses useful swaps. Two volunteers can also reach for the same bundle.
+## Problem
 
-CoatBank gives every jacket a physical tag and every request an anonymous slot. Volunteers explicitly choose acceptable sizes. In our fictional example, B can take the new large, A can take B's medium and C gets A's small. Direct assignment covers two of three requests. Rearranging covers all three. These are plans. The app tracks transit and delivery separately.
+A student volunteer has a large jacket in hand. The only person still waiting needs a small. Meanwhile, two volunteers are getting ready to deliver the same bundle. A list of sizes and names cannot tell them which plans can safely change.
 
-The matching engine maximizes coverage, then priority, before considering fit, distance and disruption. An urgent shelter can move up the list while jackets already on the road keep their destinations. In a local test with twenty competing claims for one jacket, one committed and nineteen received conflicts.
+## Solution
 
-**AWS in the working demo**
+CoatBank gives each jacket a physical tag and each request an anonymous ID. Volunteers record which sizes are acceptable. They preview a donation, see who would move and confirm the change. A shelter can raise an urgent request without redirecting jackets already in transit or delivered.
 
-AWS Strands Agents dispatches validated tools to the same Python service as the manual workflow. The demo uses local English and Hinglish rules for drafts. FastAPI uses boto3 to commit the new plan and a replay receipt together in DynamoDB Local. If a reply disappears, retrying the same action recovers the result without recording a second jacket. The video shows real transaction evidence and a deliberately dropped reply.
+## What makes it interesting
 
-AWS SAM packages the React frontend and API for Lambda, HTTP API and DynamoDB. We tested locally. Cloud deployment and hosted Bedrock inference remain unverified.
+In our fictional example, B accepts the new large. That frees a medium for A and a small for C. Direct assignment leaves C waiting. Rearranging two plans covers all three requests.
 
-**Credits**
+The matching algorithm first fills as many requests as possible. It then considers urgency, fit and travel distance, and changes as few existing assignments as possible.
 
-ChatGPT helped plan the project. OpenAI Codex wrote and tested code, prepared documentation and automated the recording. The sample scenarios and matching specification came from the project brief. The narrated local demonstration uses Microsoft Heera synthetic speech. Library credits and licenses are in the README.
+## Where AWS fits
+
+AWS Strands Agents dispatches the confirmed donation to the same Python service as the manual form. Local rules interpret the Hinglish message. The demo runs on a laptop with DynamoDB Local and uses no hosted model or cloud deployment.
+
+## Technical challenges
+
+Competing volunteers can read the same packing list. A conditional write checks its version. A second volunteer can retry a different pickup, while an already claimed jacket produces a conflict.
+
+A reply can also disappear after a successful save. One DynamoDB transaction writes the plan and a receipt together. Retrying the same action recovers that receipt without adding another jacket.
+
+## Impact
+
+In the Delhi sample, raising one request to critical serves it while keeping 20 of 25 requests matched. These are simulated plans. No real deliveries are claimed.
+
+## AI tools used
+
+ChatGPT assisted with planning. OpenAI Codex implemented, tested and documented CoatBank and automated the demo capture. The final narration uses the local Kokoro synthetic voice af_heart.
+
+[Project and credits](README.md) · [Demo walkthrough](docs/demo/README.md) · [Verification](docs/verification/README.md)

@@ -1,0 +1,9 @@
+seed 20261217, 1000 sequences, 500 tight {'warm': 4000, 'cold': 1000, 'fresh': 1000}
+.......40 local receipt reads, median 8.219 ms, p95 10.107 ms
+.Dropped claim reply recovered, version 1
+.Dropped donate reply recovered, version 1
+.....Race 20 commits 1 409 19 503 0 winner retries 0
+.Race 10 commits 10 409 0 503 0 winner retries 27
+.Controlled same-version read, B retries 1
+.Controlled six real stale versions -> 503 -> same-key success then replay
+20 passed, 1 warning in 10.44s

@@ -1,0 +1,11 @@
+Strands Agents   tool=donate   tag=CB-003
+Python           coatbank.store.mutate   op=donate
+TransactGetItems   v3   no receipt for this action
+DynamoDB Local   TransactWriteItems   HTTP 200
+  Put receipt    attribute_not_exists(PK) OR expires_at <= :now
+  Update drive   version = :expected   (3)
+Result           version=4   replay=False
+Strands Agents   tool=donate   tag=CB-003
+Python           coatbank.store.mutate   op=donate
+TransactGetItems   receipt found   CB-003   v4
+Result           version=4   replay=True

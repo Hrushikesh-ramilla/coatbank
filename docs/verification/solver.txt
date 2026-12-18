@@ -1,3 +1,1 @@
 seed 20261217, 1000 sequences, 500 tight {'warm': 4000, 'cold': 1000, 'fresh': 1000}
-......
-6 passed in 2.31s

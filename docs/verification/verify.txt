@@ -1,0 +1,13 @@
+20 passed, 1 warning in 10.44s
+Expected request failures 5 unexpected failures 0
+Browser 159.0.8154.108
+template.yaml is a valid SAM Template
+Build Succeeded
+Built Template   : .aws-sam\CoatBankBuild\template.yaml
+Restored _cffi_backend.cpython-312-x86_64-linux-gnu.so
+Restored pydantic_core\_pydantic_core.cpython-312-x86_64-linux-gnu.so
+Restored rpds\rpds.cpython-312-x86_64-linux-gnu.so
+Restored wrapt\_wrappers.cpython-312-x86_64-linux-gnu.so
+Restored yaml\_yaml.cpython-312-x86_64-linux-gnu.so
+Restored cryptography\hazmat\bindings\_rust.abi3.so
+4042 staged files checked
