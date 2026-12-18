@@ -4,6 +4,7 @@ os.environ.update(COATBANK_LOCAL="1", COATBANK_TABLE="CoatBankTests")
 import threading
 import time
 import uuid
+from statistics import median
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -77,6 +78,23 @@ def test_replay(db):
     )
     status(409, send, "A", donate(2))
     assert send("A", donate(2, "Z"))["result"]["version"] == 3
+
+
+def test_repeated_replay(db):
+    name = create(db)
+    intent = donate()
+    original = s.mutate(db, name, "A", "repeat", intent)
+    times = []
+    for _ in range(40):
+        start = time.perf_counter_ns()
+        recovered = s.mutate(db, name, "A", "repeat", intent)
+        times.append((time.perf_counter_ns() - start) / 1e6)
+        assert recovered["replay"] and recovered["result"] == original["result"]
+    saved = s.read(db, name)
+    assert saved["version"] == saved["transactions"] == 1
+    print(
+        f"40 local receipt reads, median {median(times):.3f} ms, p95 {sorted(times)[37]:.3f} ms"
+    )
 
 
 @pytest.mark.parametrize("claim", [True, False])

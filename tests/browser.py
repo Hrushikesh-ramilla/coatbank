@@ -32,7 +32,7 @@ def start():
         ),
     )
     for _ in range(100):
-        if proc.poll() != None:
+        if proc.poll() is not None:
             raise RuntimeError("Isolated server did not start")
         try:
             urllib.request.urlopen(url + "/api/config").close()
@@ -236,13 +236,13 @@ def check(b):
         (url + "/api/three", 401),
         (url + "/api/three", "net::ERR_INTERNET_DISCONNECTED"),
     ]
-    actual = [(u, s) for u, s in failures if s != "net::ERR_ABORTED"]
+    actual = failures
     assert actual == expected_failures, actual
     print(
         "Expected request failures",
         len(actual),
         "unexpected failures",
-        len(failures) - len(actual),
+        len(actual) - len(expected_failures),
     )
     assert not errors, errors
     print(
