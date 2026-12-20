@@ -1,5 +1,9 @@
 # CoatBank verification record
 
+**Current submission** · [Reviewed application, film, test results and limitations](reviewed.md)
+
+## Historical candidate checks
+
 Reproduced on December 20, 2026 on Windows 11 with the application code in `5fb4382`. The project environment used CPython 3.12.2 and uv 0.13.7. The browser and service tests use dedicated local tables. Other versions were Node 22.13.0, npm 10.9.2, JDK 25.0.5, DynamoDB Local 1.25.1, Strands Agents 1.70.0, Chrome 159.0.8154.108 and AWS SAM CLI 1.175.0.
 
 Follow the [quick start](../../README.md#quick-start) first. Run `py -3.12 manage.py verify` from the root for the following checks. The linked text files contain selected output with local paths removed. Timing and retry counts vary.

@@ -1,0 +1,127 @@
+[
+  [
+    0.22,
+    "A volunteer is about to leave with the only small jacket. The last person waiting needs a small. Can a donated large help?",
+    "n0"
+  ],
+  [
+    8.64,
+    "Yes. CoatBank tests each size. Small, medium and large all help.",
+    "n1"
+  ],
+  [
+    13.7,
+    "Here's why. Only B accepts the large. B's medium goes to A. That frees the small for C.",
+    "v2"
+  ],
+  [
+    21.4,
+    "Both jackets have to move. A direct handout leaves C waiting. This plan covers all three.",
+    "v3"
+  ],
+  [
+    28.15,
+    "I can copy a request in English or Hindi without sharing anyone's name.",
+    "n4"
+  ],
+  [
+    34,
+    "What if the small leaves for A? Now only a small helps. Closing this preview keeps our original plan.",
+    "v5"
+  ],
+  [
+    41.44,
+    "In Delhi, urgent request R twenty-one moves ahead of R zero five. Five still wait. Two destinations stay protected.",
+    "n6"
+  ],
+  [
+    49.9,
+    "On a fresh drive, a shelter cuts its request from three jackets to one. They're already on the road.",
+    "n7"
+  ],
+  [
+    56.23,
+    "One keeps its stop. Two stay with the volunteer. CoatBank finds a match at Civil Lines.",
+    "n8"
+  ],
+  [
+    62.4,
+    "Cedar blocks the wrong volunteer. The version stays at twelve. Only the carrier can accept.",
+    "n9"
+  ],
+  [
+    68.8,
+    "There's no match for the third jacket. It stays with the carrier until the hub confirms its return.",
+    "n10"
+  ],
+  [
+    75.4,
+    "At Civil Lines, the carrier and shelter must report matching tags before delivery counts.",
+    "n11"
+  ],
+  [
+    82,
+    "Two volunteers try to reserve the same jacket. One gets a five minute hold. The other gets an alternative.",
+    "n12"
+  ],
+  [
+    89.5,
+    "On different jackets, both succeed. We synchronized the first reads so you can see a real version conflict.",
+    "n13"
+  ],
+  [
+    96.7,
+    "The second claim checks the updated list and succeeds on one retry.",
+    "v13"
+  ],
+  [
+    102,
+    "A volunteer types in Hinglish. Local rules find one large jacket at Kashmere Gate.",
+    "v14"
+  ],
+  [
+    109,
+    "I confirm it. Our browser test drops the reply after the database saves the donation.",
+    "v15"
+  ],
+  [
+    115.6,
+    "I retry the saved action. The version and transaction count stay exactly the same. No duplicate jacket.",
+    "v16"
+  ],
+  [
+    123.08,
+    "We tried all six arrival orders. Direct assignment covers everyone once. CoatBank does it every time.",
+    "v17"
+  ],
+  [
+    130.06,
+    "Across three thousand three hundred and seventy-five synthetic drives, we beat direct assignment a hundred and ninety times.",
+    "v18"
+  ],
+  [
+    137.7,
+    "In 100 larger simulations, CoatBank beat direct assignment 60 times and tied the other 40.",
+    "v19"
+  ],
+  [
+    144.66,
+    "Here's that donation. A Strands Agents tool calls Python directly. It checks for a saved receipt.",
+    "n21"
+  ],
+  [
+    152.3,
+    "DynamoDB Local checks the version and saves the receipt and packing list together.",
+    "v21"
+  ],
+  [
+    158.5,
+    "On retry, it finds that receipt and returns the original result. Everything ran locally, without a hosted model.",
+    "v22"
+  ],
+  [
+    166.6,
+    "Back at the collection point, three jackets are planned. None has been delivered yet. Each volunteer knows which jacket to pick up.",
+    "v23"
+  ]
+]

@@ -1,0 +1,45 @@
+.......40 local receipt reads, median 3.981 ms, p95 4.554 ms
+.....Race 20 commits 1 409 19 503 0 winner retries 0
+workers 20 attempts 20 owners 1 elapsed_ms 140.0 bytes 1818
+.Race 10 commits 10 409 0 503 0 winner retries 28
+workers 10 attempts 10 owners 10 elapsed_ms 578.0 bytes 6527
+.Controlled same-version read, B retries 1
+.Controlled six real stale versions -> 503 -> same-key success then replay
+29 passed, 1 warning in 10.29s
+25 625 fresh 40 17.5632 18.2295
+25 625 warm 40 1.7389 2.0259
+25 625 cold 40 3.4663 3.9747
+25 625 comparison 40 0.0093 0.0171
+40 1600 fresh 40 60.6885 76.1516
+40 1600 warm 40 4.1995 4.5085
+40 1600 cold 40 8.6315 9.0452
+40 1600 comparison 40 0.0123 0.0285
+PASS all sizes, anonymous clipboard payload, moves and read-only pickup
+PASS opening, keyboard, XL, stale confirmation, frozen, reload, delivery
+PASS redirected cargo, confirmed carrier, reconciled physical return
+PASS Delhi escalation, two signed sessions, same and distinct claims
+PASS local rules, actual dropped response after commit, stable retry after reload, simulated 401, offline recovery
+Expected request failures 5 unexpected failures 0
+PASS 390px, reduced motion, fresh request and donation. Unexpected console/page errors 0 expected network messages 5
+Browser 159.0.8154.108
+cut Saved plan · v11 · 11 transactions
+held Saved plan · v12 · 12 transactions
+role=volunteer action=reroute decision=deny version=12 reason=scope_or_fit
+denial Saved plan · v12 · 12 transactions
+divert Saved plan · v13 · 13 transactions
+returning Saved plan · v14 · 14 transactions
+role=volunteer action=receive decision=deny version=14 reason=scope_or_fit
+received Saved plan · v15 · 15 transactions
+first Saved plan · v16 · 16 transactions
+both Saved plan · v17 · 17 transactions
+PASS fresh, two contexts, reduction, authorization, reroute, hub, two reports, refresh, mobile and Delhi
+template.yaml is a valid SAM Template
+Build Succeeded
+4047 staged files checked
+PASS 4224 frames 176 one-second comparisons. Sound: 176.0 s
+out_time_ms=176000000
+out_time=00:02:56.000000
+dup_frames=0
+drop_frames=0
+speed=   1x
+progress=end
