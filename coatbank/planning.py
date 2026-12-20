@@ -28,6 +28,8 @@ def shortages(d):
         movable = [j for j in compatible if j["status"] == "PLANNED"]
         if not compatible:
             why = "No jacket here fits."
+        elif not movable and any(j["status"] == "RESERVED" for j in compatible):
+            why = "Suitable jackets are reserved or in custody."
         elif not movable:
             why = "All suitable jackets have left the hub."
         elif len(compatible) == 1:

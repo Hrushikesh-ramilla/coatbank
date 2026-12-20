@@ -30,7 +30,14 @@ def inventory(d, before=None, cancelled=None):
             new = d["j"].get(k)
             if not new or new["size"] != j["size"] or j["point"] != new["point"]:
                 raise ValueError("Tag lost or altered")
-            if k == cancelled:
+            if j["status"] == "RESERVED":
+                if new["status"] == "IN_TRANSIT" and (
+                    new["slot"] != j["slot"] or new.get("actor") != j["actor"]
+                ):
+                    raise ValueError("Pickup changed")
+                if new["status"] == "DELIVERED":
+                    raise ValueError("Pickup required")
+            elif k in (cancelled or set()):
                 if (
                     j["status"] != "IN_TRANSIT"
                     or new["status"] != "DIVERTED"
@@ -42,7 +49,7 @@ def inventory(d, before=None, cancelled=None):
                 allowed = {j["status"], "DELIVERED"}
                 if new["status"] not in allowed or new["slot"] != j["slot"]:
                     raise ValueError("Protected destination changed")
-    hub = counts["AVAILABLE"] + counts["PLANNED"]
+    hub = counts["RESERVED"] + counts["AVAILABLE"] + counts["PLANNED"]
     carried = counts["IN_TRANSIT"] + sum(counts[s] for s in HELD)
     if hub + carried + counts["DELIVERED"] != len(tags):
         raise ValueError("Unbalanced custody")

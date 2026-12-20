@@ -5,7 +5,7 @@ from heapq import heappop, heappush
 from time import perf_counter
 
 S, T = "@", "~"
-LOCKED = {"IN_TRANSIT", "DELIVERED"}
+LOCKED = {"RESERVED", "IN_TRANSIT", "DELIVERED"}
 HELD = {"DIVERTED", "RETURNING"}
 
 

@@ -12,7 +12,8 @@ from pydantic import (
     model_validator,
 )
 
-from .custody import CARGO, CARRIER, transfer
+from .roles import CARGO, CARRIER, VOL, HUB
+from .custody import transfer, resize, pickup, reserve, handover, history, require
 from .inventory import inventory, pairs
 from .solver import HELD, LOCKED, solve
 
@@ -50,7 +51,43 @@ class Donate(Confirm):
     point: Point
 
 
+class Need(Confirm):
+    op: Literal["need"]
+    slot: ID
+    count: int = Field(ge=0, le=1200)
+
+
+class Pickup(Confirm):
+    op: Literal["pickup", "expire"]
+    tag: ID
+    lease: str = Field(min_length=32, max_length=32)
+
+
+class Report(Confirm):
+    op: Literal["report", "reconcile"]
+    tag: ID
+    tags: list[ID] = Field(default_factory=list, max_length=1200)
+
+
+class Bundle(Confirm):
+    op: Literal["bundle"]
+    items: dict[ID, Size] = Field(min_length=1, max_length=25)
+    point: Point
+
+    @model_validator(mode="before")
+    @classmethod
+    def unique_tags(cls, v):
+        if (
+            isinstance(v, dict)
+            and isinstance(v.get("items"), dict)
+            and len({str(k).strip().upper() for k in v["items"]}) != len(v["items"])
+        ):
+            raise ValueError("Duplicate tags")
+        return v
+
+
 class RequestSlot(Confirm):
+    count: int = Field(default=1, ge=1, le=1200)
     op: Literal["request"]
     slot: ID
     preferred: Size
@@ -88,7 +125,7 @@ class Transfer(Confirm):
 class Reroute(Confirm):
     op: Literal["reroute"]
     tag: ID
-    assignments: dict[str, str] = Field(max_length=4)
+    assignments: dict[str, str] = Field(max_length=1200)
 
 
 class Reset(Confirm):
@@ -96,7 +133,19 @@ class Reset(Confirm):
 
 
 Action = Annotated[
-    Union[Donate, RequestSlot, Escalate, Move, Reset, Transfer, Reroute],
+    Union[
+        Donate,
+        RequestSlot,
+        Escalate,
+        Move,
+        Reset,
+        Transfer,
+        Reroute,
+        Need,
+        Pickup,
+        Report,
+        Bundle,
+    ],
     Field(discriminator="op"),
 ]
 validate = TypeAdapter(Action)
@@ -155,6 +204,8 @@ def sample(name):
                     fit={"XXL": 0, r["preferred"]: 1},
                     preferred="XXL",
                 )
+        if name == "delhi":
+            d["j"]["CB-001"]["actor"] = VOL
     solve(d, {})
     return d
 
@@ -209,9 +260,18 @@ def apply(name, base, m, actor, cache=None):
     if name == "rescue" and isinstance(m, (Donate, RequestSlot, Escalate)):
         raise HTTPException(403, "This sample only handles pickups and cancellations.")
     if isinstance(m, (Transfer, Reroute)):
-        if name != "rescue":
-            raise HTTPException(403, "Local route exercise only.")
         transfer(d, m, actor)
+    elif isinstance(m, Need):
+        resize(d, m.slot, m.count, actor)
+    elif isinstance(m, Pickup):
+        pickup(d, m, actor)
+    elif isinstance(m, Report):
+        handover(d, m, actor)
+    elif isinstance(m, Bundle):
+        for k, size in m.items.items():
+            require(k not in d["j"], "Tag already recorded.")
+            d["j"][k] = jacket(size, m.point)
+            d["stock"][k] = size
     elif isinstance(m, Donate):
         if m.tag in d["j"]:
             raise HTTPException(409, "Tag already recorded. Check the physical tag.")
@@ -223,7 +283,7 @@ def apply(name, base, m, actor, cache=None):
         d["j"][m.tag] = new
         d["stock"][m.tag] = m.size
     elif isinstance(m, RequestSlot):
-        if m.slot in d["r"]:
+        if m.slot in d["r"] or any(r.get("group") == m.slot for r in d["r"].values()):
             raise HTTPException(409, "Choose a new request ID.")
         d["r"][m.slot] = request(
             m.preferred,
@@ -231,22 +291,16 @@ def apply(name, base, m, actor, cache=None):
             m.point,
             {**dict.fromkeys(m.alternate, 1), **dict.fromkeys(m.fallback, 2)},
         )
+        if m.count > 1:
+            resize(d, m.slot, m.count, HUB)
+            d.pop("change", None)
     elif isinstance(m, Escalate):
         if m.slot not in d["r"] or m.slot in pairs(d).values():
             raise HTTPException(409, "Choose a waiting request.")
         d["r"][m.slot]["priority"] = "Critical"
     elif isinstance(m, Move):
-        if (
-            name == "rescue"
-            and m.op == "deliver"
-            and d["j"][m.tag].get("actor") != actor
-        ):
-            raise HTTPException(403, "Only the carrier can deliver.")
-        d["j"][m.tag].update(
-            slot=m.slot,
-            status="IN_TRANSIT" if m.op == "claim" else "DELIVERED",
-            actor=actor,
-        )
+        require(m.op == "claim", "Delivery requires two independent reports.", 403)
+        reserve(d["j"][m.tag], m.slot, actor)
     else:
         d = sample(name)
         d["stock"] = {k: j["size"] for k, j in d["j"].items()}
@@ -259,10 +313,12 @@ def apply(name, base, m, actor, cache=None):
     inventory(
         d,
         None if isinstance(m, Reset) else base,
-        m.tag if m.op == "cancel_stop" else None,
+        set(d["change"]["surplus"]) if m.op in ("cancel_stop", "need") else None,
     )
     if isinstance(m, Reroute) and pairs(d) != m.assignments:
         raise HTTPException(409, "Plan changed. Review it again.")
+    if "created_at" in base:
+        history(base, d, m, actor)
     changes = len(pairs(base).items() - pairs(d).items())
     result = dict(
         op=m.op,

@@ -1114,3 +1114,132 @@ footer {
     margin-right: 4px;
   }
 }
+dialog.desk {
+  margin: auto;
+  border: 0;
+  border-radius: 20px;
+  width: min(720px, 96vw);
+  max-height: 94dvh;
+  padding: 22px 28px;
+  color: var(--ink);
+  box-shadow: 0 16px 100px #081e3244;
+  overflow: auto;
+}
+.desk::backdrop {
+  background: #10253499;
+}
+.desk h2 {
+  font-size: 24px;
+  margin-bottom: 12px;
+}
+.desk .balance {
+  background: #e6f5ed;
+  color: #145e53;
+  font-weight: 680;
+  padding: 12px 14px;
+  border-radius: 10px;
+  margin-bottom: 10px;
+}
+.desk .line {
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.desk label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.desk select,
+.desk input {
+  width: auto;
+  max-width: 100%;
+}
+.desk input[type="number"] {
+  width: 90px;
+}
+.desk [role="status"] {
+  font-weight: 630;
+  color: #14685c;
+  max-width: 350px;
+}
+.desk .denied,
+.desk [role="status"].denied {
+  color: #b33612;
+}
+.desk section,
+.desk details {
+  border-top: 1px solid var(--line);
+  padding: 12px 0 0;
+  margin-top: 12px;
+}
+.desk .cut,
+.desk .case {
+  background: #f4f7f6;
+  padding: 14px 17px;
+  border-radius: 12px;
+  margin-top: 12px;
+  display: flex;
+  gap: 9px;
+  align-items: start;
+  flex-wrap: wrap;
+}
+.desk .cut > :not(button),
+.desk .case > :not(button) {
+  width: 100%;
+  margin: 0;
+}
+.desk .manifest button {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.6fr;
+  width: 100%;
+  text-align: left;
+  min-height: 43px;
+  padding: 9px;
+  border: 2px solid transparent;
+}
+.desk .manifest button[aria-pressed="true"] {
+  background: #eaf7f4;
+  border-color: #118474;
+  color: #0c5a52;
+}
+.desk .manifest span {
+  font-weight: 500;
+}
+.desk .manifest strong {
+  text-align: right;
+}
+.desk summary {
+  justify-content: flex-start;
+}
+.desk summary::before {
+  content: "+";
+}
+.desk details[open] summary::before {
+  content: "−";
+}
+.desk summary,
+.desk p {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 620px) {
+  dialog.desk {
+    padding: 13px;
+    font-size: 14px;
+  }
+  .desk .manifest button {
+    overflow-wrap: anywhere;
+    font-size: 12px;
+  }
+  .desk .manifest b,
+  .desk .manifest strong {
+    min-width: 0;
+  }
+  .desk select {
+    max-width: 70vw;
+  }
+  .desk .balance {
+    font-size: 13px;
+  }
+}

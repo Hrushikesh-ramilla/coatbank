@@ -24,6 +24,8 @@ botocore==1.40.76
     #   boto3
     #   s3transfer
     #   strands-agents
+cedarpy==4.12.2
+    # via -r requirements.txt
 certifi==2026.11.20
     # via
     #   httpcore

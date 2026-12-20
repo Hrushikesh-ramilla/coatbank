@@ -14,6 +14,8 @@ from pydantic import Field
 
 from . import intake, store
 from .custody import propose
+from .policy import CEDAR
+from .domain import ID
 from .domain import POINTS, Action, Confirm, Input, apply
 from .planning import Inquiry, advice, shortages
 
@@ -44,17 +46,24 @@ def invalid(request, exc):
 
 @app.get("/api/config")
 def config():
-    return dict(local=store.LOCAL, points=list(POINTS))
+    return dict(
+        local=store.LOCAL, points=list(POINTS), policy="Cedar" if CEDAR else "Domain"
+    )
 
 
 if store.LOCAL:
 
     @app.post("/api/session")
-    def session(req: Request, volunteer: int = 0):
-        if volunteer not in (0, 1) or req.url.hostname not in (
-            "localhost",
-            "127.0.0.1",
-            "testserver",
+    def session(req: Request, volunteer: int = 0, drive: str = "three"):
+        if (
+            drive not in store.NAMES
+            or volunteer not in range(3 + len(POINTS))
+            or req.url.hostname
+            not in (
+                "localhost",
+                "127.0.0.1",
+                "testserver",
+            )
         ):
             raise HTTPException(403)
         now = time.time()
@@ -62,7 +71,12 @@ if store.LOCAL:
             if expiry < now:
                 sessions.pop(k, None)
         token = secrets.token_urlsafe()
-        sessions[token] = (f"demo{volunteer}", now + 3600)
+        subject = (
+            f"demo{volunteer}"
+            if volunteer < 3
+            else "desk:" + list(POINTS)[volunteer - 3]
+        )
+        sessions[token] = ((subject, drive), now + 3600)
         return dict(token=token)
 
 
@@ -73,6 +87,9 @@ def access(name: str, req: Request, authorization: str = Header("")):
         actor, expires = sessions.get(authorization.removeprefix("Bearer "), (None, 0))
         if time.time() >= expires:
             raise HTTPException(401, "Session expired.")
+        actor, scope = actor
+        if scope != name:
+            raise HTTPException(403, "Session is scoped to another drive.")
     else:
         claims = (
             req.scope.get("aws.event", {})
@@ -92,12 +109,12 @@ def access(name: str, req: Request, authorization: str = Header("")):
         grants = scopes.get(actor) if isinstance(scopes, dict) else None
         if not isinstance(grants, list) or name not in grants:
             raise HTTPException(403, "Drive access required.")
-    return store.digest(actor)
+    return store.digest(actor if store.LOCAL else ["jwt", actor])
 
 
 @app.get("/api/{name}")
 def state(name: str, actor=Depends(access)):
-    d = store.read(db, name)
+    d = store.current(db, name)
     return dict(
         **store.public(d),
         summary=intake.summary(d),
@@ -106,11 +123,13 @@ def state(name: str, actor=Depends(access)):
     )
 
 
+class Route(Confirm):
+    tag: ID | None = None
+
+
 @app.post("/api/{name}/route")
-def route(name: str, body: Confirm, actor=Depends(access)):
-    if not store.LOCAL or name != "rescue":
-        raise HTTPException(403)
-    return dict(offer=propose(store.read(db, name), actor, body.version))
+def route(name: str, body: Route, actor=Depends(access)):
+    return dict(offer=propose(store.current(db, name), actor, body.version, body.tag))
 
 
 @app.post("/api/{name}/advice")
@@ -129,7 +148,7 @@ def draft(name: str, body: Message, actor=Depends(access)):
 
 @app.post("/api/{name}/preview")
 def preview(name: str, body: Action, actor=Depends(access)):
-    if body.op not in ("donate", "escalate", "request"):
+    if body.op not in ("donate", "escalate", "request", "need", "bundle"):
         raise HTTPException(422)
     d = store.read(db, name)
     return store.public(apply(name, d, body, actor, store.cached(name, d))[0])
@@ -143,6 +162,8 @@ def save(
     actor=Depends(access),
     idempotency_key: str = Header(min_length=1, max_length=100),
 ):
+    if body.op == "expire":
+        raise HTTPException(403, "Internal action.")
     if body.op == "reset" and (not store.LOCAL or name == "fresh"):
         raise HTTPException(403, "Only local samples can reset.")
     out = intake.dispatch(

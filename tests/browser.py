@@ -27,7 +27,7 @@ def start():
         env=dict(
             os.environ,
             COATBANK_LOCAL="1",
-            COATBANK_TABLE="CoatBankBrowser",
+            COATBANK_TABLE=os.environ.get("COATBANK_BROWSER_TABLE", "CoatBankBrowser"),
             COATBANK_MODEL="",
         ),
     )
@@ -157,7 +157,7 @@ def check(b):
     q.on("console", console)
     q.goto(url)
     q.get_by_role("button", name="Claim", exact=True).first.click()
-    expect(q.get_by_text("1 in transit")).to_be_visible()
+    expect(q.get_by_text("1 reserved")).to_be_visible()
     click("Confirm donation")
     see("Review the updated preview")
     see("for A is locked")
@@ -169,8 +169,18 @@ def check(b):
     p.reload()
     see("3 of 3 matched")
     click("Claim")
-    see("1 in transit")
-    click("Deliver")
+    see("1 reserved")
+    click("Pickup")
+    click("Confirm pickup")
+    see("Pickup confirmed")
+    p.get_by_placeholder("Type NONE", exact=False).fill("CB-002")
+    click("Submit independent report")
+    see("Carrier submitted")
+    p.get_by_label("Acting as").select_option("3")
+    p.get_by_placeholder("Type NONE", exact=False).fill("CB-002")
+    click("Submit independent report")
+    see("Delivered · Kashmere Gate")
+    click("Close")
     see("1 delivered")
     print("PASS opening, keyboard, XL, stale confirmation, frozen, reload, delivery")
     click("Reroute")
@@ -207,10 +217,10 @@ def check(b):
     reset()
     click("Claim the same jacket")
     see("Already taken")
-    see("1 in transit")
+    see("1 reserved")
     snap("same")
     click("Claim different jackets")
-    see("3 in transit")
+    see("3 reserved")
     p.get_by_text("Transaction evidence").click()
     see("Strands Agents")
     snap("different")

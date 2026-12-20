@@ -18,6 +18,7 @@ import {
   X,
   Shirt,
 } from "lucide-react";
+import { Desk } from "./Desk";
 import { Comparison } from "./Comparison";
 import { AdviceSheet, Chain } from "./Planning";
 import { Jacket } from "./Jacket";
@@ -33,7 +34,14 @@ const names = {
 };
 type Name = keyof typeof names;
 type Obj = Record<string, any>;
-type J = { size: string; point: string; status: string; slot: string };
+type J = {
+  holder?: string;
+  lease?: string;
+  size: string;
+  point: string;
+  status: string;
+  slot: string;
+};
 type R = {
   preferred: string;
   point: string;
@@ -41,6 +49,7 @@ type R = {
   fit: Record<string, number>;
 };
 type Drive = {
+  updated_at: number;
   version: number;
   transactions: number;
   j: Record<string, J>;
@@ -75,6 +84,8 @@ const job = (intent: Obj, who = 0): Job => ({
   key: crypto.randomUUID(),
 });
 let tokens: string[] = [];
+const drives: Record<string, string[]> = {};
+let policy = "Domain";
 let local = true,
   points: string[] = [];
 async function api(
@@ -83,22 +94,26 @@ async function api(
   who = 0,
   key?: string,
 ): Promise<any> {
-  if (!tokens[who] && local) {
-    const r = await fetch("/api/session?volunteer=" + who, { method: "POST" });
+  const drive = path.split("/")[0];
+  const auth = local ? (drives[drive] ??= []) : tokens;
+  if (!auth[who] && local) {
+    const r = await fetch("/api/session?drive=" + drive + "&volunteer=" + who, {
+      method: "POST",
+    });
     if (!r.ok) throw Error("Session unavailable.");
-    tokens[who] = (await r.json()).token;
+    auth[who] = (await r.json()).token;
   }
   const r = await fetch("/api/" + path, {
     method: body ? "POST" : "GET",
     headers: {
       "Content-Type": "application/json",
-      Authorization: "Bearer " + (tokens[who] || ""),
+      Authorization: "Bearer " + (auth[who] || ""),
       ...(key ? { "Idempotency-Key": key } : {}),
     },
     body: JSON.stringify(body),
   });
   const out = await r.json().catch(() => ({}));
-  if (r.status === 401) tokens[who] = "";
+  if (r.status === 401) auth[who] = "";
   if (!r.ok)
     throw Object.assign(
       Error(out.detail?.message || out.detail || "Connection lost."),
@@ -115,6 +130,7 @@ function App() {
       .then((r) => r.json())
       .then((c) => {
         local = c.local;
+        policy = c.policy;
         points = c.points;
         setReady(true);
       })
@@ -192,6 +208,44 @@ function Board({ name }: { name: Name }) {
     [mode, setMode] = state("");
   const [pref, prefer] = state("S"),
     [also, accept] = state<Obj>({});
+  const [desk, openDesk] = state<{ slot: string; tag: string }>();
+  const [offline, disconnected] = state(!navigator.onLine);
+  const [carrier, setCarrier] = state(0);
+  useEffect(() => {
+    let live = true;
+    const poll = async () => {
+      if (!navigator.onLine) {
+        disconnected(true);
+        return;
+      }
+      if (!d || busy || !local) return;
+      try {
+        const data = await api(name);
+        if (!live) return;
+        disconnected(false);
+        if (data.version > d.version) {
+          set(data);
+          show(undefined);
+          setPending(undefined);
+          route(undefined);
+          ask(null);
+          say("Drive updated. Review the latest plan.");
+        }
+      } catch {
+        if (live) disconnected(true);
+      }
+    };
+    const off = () => disconnected(true);
+    const id = setInterval(poll, 4000);
+    window.addEventListener("offline", off);
+    window.addEventListener("online", poll);
+    return () => {
+      live = false;
+      clearInterval(id);
+      window.removeEventListener("offline", off);
+      window.removeEventListener("online", poll);
+    };
+  }, [d, busy]);
   const [proposal, route] = state<Obj | null>();
   const [compare, showComparison] = state(false);
   const [inquiry, ask] = state<string | null>(null);
@@ -325,7 +379,7 @@ function Board({ name }: { name: Name }) {
           donate: "Donation saved",
           request: "Request added",
           escalate: "Urgency updated",
-          claim: "Jacket in transit",
+          claim: "Reserved at hub for five minutes",
           deliver: "Delivery recorded",
           reset: "Sample reset",
           cancel_stop: "Destination D cancelled",
@@ -420,9 +474,9 @@ function Board({ name }: { name: Name }) {
   const js = entries(d.j),
     num = (s: string) => js.filter(([, j]) => j.status === s).length;
   const free = num("PLANNED"),
-    locked = num("IN_TRANSIT") + num("DELIVERED");
+    locked = num("IN_TRANSIT") + num("RESERVED") + num("DELIVERED");
   const tagId = tag ?? next(d.j, "CB-"),
-    block = busy || !!retry.length;
+    block = offline || busy || !!retry.length;
   const focus =
     name === "delhi" && remaining.find(([, r]) => r.priority !== "Critical");
   const location = (
@@ -449,6 +503,41 @@ function Board({ name }: { name: Name }) {
     list.sort(([a], [b]) => (a || "~").localeCompare(b || "~"));
   return (
     <>
+      {offline && (
+        <div role="alert" className="notice bad">
+          Offline · read only. Reconnect to verify the latest drive.
+        </div>
+      )}
+      {desk && (
+        <Desk
+          slot={desk.slot}
+          tag={desk.tag}
+          policy={policy}
+          d={d}
+          offline={offline}
+          points={points}
+          close={() => openDesk(undefined)}
+          run={async (path, data, who, key) => {
+            work(true);
+            try {
+              const out = await api(name + "/" + path, data, who, key);
+              if (path === "save") {
+                out.current = await load();
+                log([out]);
+                show(undefined);
+                setPending(undefined);
+                say("");
+              }
+              return out;
+            } catch (e: any) {
+              if (e.status === 409) await load();
+              throw e;
+            } finally {
+              work(false);
+            }
+          }}
+        />
+      )}
       {inquiry !== null && (
         <AdviceSheet
           key={name + version + point + inquiry}
@@ -475,6 +564,15 @@ function Board({ name }: { name: Name }) {
           <h1>{names[name]}</h1>
         </div>
         <div className="tools line">
+          {local && ["fresh", "delhi"].includes(name) && (
+            <button
+              className="outline"
+              disabled={block}
+              onClick={() => openDesk({ slot: "", tag: "" })}
+            >
+              Drive desk
+            </button>
+          )}
           {name === "three" && (
             <button onClick={() => showComparison(true)}>
               Compare results
@@ -488,7 +586,7 @@ function Board({ name }: { name: Name }) {
           )}
           {local && name !== "fresh" && (
             <button
-              disabled={busy || !!retry.length}
+              disabled={block}
               onClick={() => save([job({ op: "reset", version })])}
             >
               <RotateCcw />
@@ -608,6 +706,18 @@ function Board({ name }: { name: Name }) {
                 ))}
               </div>
             </div>
+            {local && name === "fresh" && (
+              <label>
+                Reserve as
+                <select
+                  value={carrier}
+                  onChange={(e) => setCarrier(+e.target.value)}
+                >
+                  <option value="0">Volunteer 1</option>
+                  <option value="1">Volunteer 2</option>
+                </select>
+              </label>
+            )}
             <div className="stats line">
               <span>
                 <Shirt />
@@ -615,8 +725,10 @@ function Board({ name }: { name: Name }) {
               </span>
               <span>
                 <Truck />
-                {num("IN_TRANSIT")} in transit
+                {num("IN_TRANSIT")}{" "}
+                {num("DIVERTED") + num("RETURNING") ? "en route" : "in transit"}
               </span>
+              {num("RESERVED") > 0 && <span>{num("RESERVED")} reserved</span>}
               <span>
                 <PackageCheck />
                 {num("DELIVERED")} delivered
@@ -683,11 +795,22 @@ function Board({ name }: { name: Name }) {
                         .map((x) => " or " + x)}
                       {entries(r.fit).length === 1 ? " only" : ""}
                     </small>
+                    {local && ["fresh", "delhi"].includes(name) && (
+                      <button
+                        className="minor"
+                        disabled={block}
+                        onClick={() => openDesk({ slot: s, tag: k })}
+                      >
+                        Change need
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <strong>
                     {["DIVERTED", "RETURNING"].includes(j.status)
-                      ? "Stop cancelled"
+                      ? j.status === "DIVERTED"
+                        ? "Awaiting destination"
+                        : "Return pending"
                       : "Unassigned"}
                   </strong>
                 )}
@@ -710,14 +833,37 @@ function Board({ name }: { name: Name }) {
                         Escalate
                       </button>
                     )
+                  ) : (j.status === "DIVERTED" || j.status === "RETURNING") &&
+                    name !== "rescue" ? (
+                    <button
+                      className="outline"
+                      disabled={block}
+                      onClick={() => openDesk({ slot: "", tag: k })}
+                    >
+                      Review custody
+                    </button>
                   ) : !s ? (
                     <span>
                       {j.status === "DIVERTED"
-                        ? "With carrier"
+                        ? "With volunteer"
                         : j.status === "RETURNING"
                           ? "Returning"
                           : "Available"}
                     </span>
+                  ) : transit || j.status === "RESERVED" ? (
+                    <>
+                      <small>
+                        <LockKeyhole />
+                        {j.holder} · {transit ? "In transit" : "At hub"}
+                      </small>
+                      <button
+                        className="claim"
+                        disabled={block}
+                        onClick={() => openDesk({ slot: "", tag: k })}
+                      >
+                        {transit ? "Handover" : "Pickup"}
+                      </button>
+                    </>
                   ) : j.status === "DELIVERED" ? (
                     <span>
                       <Check />
@@ -725,34 +871,14 @@ function Board({ name }: { name: Name }) {
                     </span>
                   ) : (
                     <>
-                      {transit && (
-                        <small>
-                          <LockKeyhole />
-                          In transit
-                        </small>
-                      )}
                       <button
                         disabled={block || !!preview}
                         className="claim"
                         onClick={() =>
-                          save([
-                            job(
-                              {
-                                op: transit ? "deliver" : "claim",
-                                tag: k,
-                                slot: s,
-                              },
-                              name === "rescue" &&
-                                k === "CB-003" &&
-                                !d.returned &&
-                                transit
-                                ? 1
-                                : 0,
-                            ),
-                          ])
+                          save([job({ op: "claim", tag: k, slot: s }, carrier)])
                         }
                       >
-                        {transit ? "Deliver" : "Claim"} <ArrowRight />
+                        Claim <ArrowRight />
                       </button>
                       {!transit && (
                         <button
@@ -817,6 +943,7 @@ function Board({ name }: { name: Name }) {
                 review({
                   op: "request",
                   slot: f.get("slot"),
+                  count: Number(f.get("count")),
                   priority: f.get("priority"),
                   preferred: pref,
                   point,
@@ -855,7 +982,25 @@ function Board({ name }: { name: Name }) {
                   </select>
                 </label>
               </div>
-              {location}
+              <label>
+                Jackets needed
+                <input
+                  name="count"
+                  type="number"
+                  min="1"
+                  max="1200"
+                  defaultValue="1"
+                  required
+                />
+              </label>
+              <label>
+                Destination
+                <select value={point} onChange={(e) => place(e.target.value)}>
+                  {points.map((p) => (
+                    <option key={p}>{p}</option>
+                  ))}
+                </select>
+              </label>
               <label>
                 Preferred size
                 <select
@@ -1021,6 +1166,12 @@ function Board({ name }: { name: Name }) {
             </>
           )}
           {name !== "two" && <Evidence data={evidence} />}
+          {["fresh", "delhi"].includes(name) && (
+            <small>
+              Last saved {new Date(d.updated_at * 1000).toLocaleTimeString()} ·
+              refresh every 4s
+            </small>
+          )}
           <footer>
             Saved plan · v{version} · {d.transactions} transactions
           </footer>
@@ -1076,7 +1227,7 @@ function RoutePanel({
           <button
             className="primary"
             disabled={block || coat.status !== "IN_TRANSIT"}
-            onClick={() => commit("cancel_stop", 0)}
+            onClick={() => commit("cancel_stop", 2)}
           >
             Record cancellation from D
           </button>
@@ -1154,7 +1305,7 @@ function RoutePanel({
               <button
                 className="primary"
                 disabled={block}
-                onClick={() => commit("receive", 0)}
+                onClick={() => commit("receive", 2)}
               >
                 Hub · Confirm physical receipt
               </button>
@@ -1261,7 +1412,7 @@ function Preview({
     b = count(p),
     a = count(d),
     locked = entries(d.j).filter(([, j]) =>
-      ["IN_TRANSIT", "DELIVERED"].includes(j.status),
+      ["RESERVED", "IN_TRANSIT", "DELIVERED"].includes(j.status),
     );
   const del = intent.op === "escalate";
   return (
@@ -1298,9 +1449,10 @@ function Preview({
       )}
       {intent.op === "request" && (
         <p>
-          {intent.slot} · {intent.priority} · {intent.point} · Prefers{" "}
-          {intent.preferred}. Alternates {intent.alternate.join(", ") || "none"}
-          . Fallbacks {intent.fallback.join(", ") || "none"}.
+          {intent.slot} · {intent.count} jackets · {intent.priority} ·{" "}
+          {intent.point} · Prefers {intent.preferred}. Alternates{" "}
+          {intent.alternate.join(", ") || "none"}. Fallbacks{" "}
+          {intent.fallback.join(", ") || "none"}.
         </p>
       )}
       {steps.length > 0 && (

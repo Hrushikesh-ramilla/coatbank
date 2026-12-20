@@ -12,7 +12,9 @@ from botocore.config import Config
 from botocore.exceptions import ClientError, ConnectionError, HTTPClientError
 from fastapi import HTTPException
 
-from .custody import digest
+from .roles import digest, role, VOL
+from .policy import evaluate
+from .domain import Pickup
 from .domain import apply, conflict, sample
 from .inventory import inventory
 
@@ -141,15 +143,61 @@ def unpack(item):
     d = json.loads(item["body"]["S"])
     if d["version"] != int(item["version"]["N"]):
         raise HTTPException(500, "Stored version mismatch.")
+    # One legacy Delhi fixture pre-dates recorded actors. Do not guess real owners.
+    if item.get("PK", {}).get("S") == "CoatBank#delhi":
+        initial = d["j"].get("CB-001", {})
+        if initial.get("status") == "IN_TRANSIT" and initial.get("slot") == "R01":
+            initial.setdefault("actor", VOL)
+    return d
+
+
+def current(db, name):
+    d = read(db, name)
+    # Lease and snapshot revision must both match at write time.
+    for tag, j in d["j"].items():
+        if j["status"] == "RESERVED" and time.time() >= j["until"]:
+            try:
+                mutate(
+                    db,
+                    name,
+                    "clock",
+                    j["lease"],
+                    Pickup(
+                        op="expire", tag=tag, lease=j["lease"], version=d["version"]
+                    ),
+                )
+            except HTTPException as exc:
+                if exc.status_code != 409:
+                    raise
+            d = read(db, name)
     return d
 
 
 def public(d):
     return {
-        **{k: v for k, v in d.items() if k != "stock"},
+        **{k: v for k, v in d.items() if k not in ("stock", "reports")},
         "inventory": inventory(d),
+        "reports": {
+            k: dict(
+                expected=r["expected"],
+                revision=r["revision"],
+                mismatch=r.get("mismatch", False),
+                carrier="carrier" in r,
+                shelter="shelter" in r,
+                **(
+                    dict(sent=r["carrier"], received=r["shelter"])
+                    if r.get("mismatch")
+                    else {}
+                ),
+            )
+            for k, r in d.get("reports", {}).items()
+        },
         "j": {
-            k: {a: b for a, b in j.items() if a != "actor"} for k, j in d["j"].items()
+            k: dict(
+                {a: b for a, b in j.items() if a != "actor"},
+                holder=role(j.get("actor")) if j.get("actor") else None,
+            )
+            for k, j in d["j"].items()
         },
     }
 
@@ -236,6 +284,8 @@ def mutate(db, name, actor, action_key, m):
             if attempt == 6:
                 conflict(d, m)
                 break
+            conflict(d, m)
+            policy = evaluate(actor, name, m, d)
             new, graph, metrics = apply(name, d, m, actor, cached(name, d))
             new.update(updated_at=now, created_at=d["created_at"])
             result = new["last"]
@@ -293,6 +343,7 @@ def mutate(db, name, actor, action_key, m):
                 attempt,
                 **metrics,
                 **sizes,
+                policy=policy,
                 actions=["Put", "Update"],
                 conditions=[PUT, UPDATE],
                 versions=[d["version"], new["version"]],

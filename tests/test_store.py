@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from coatbank import api, intake
+from coatbank.roles import VOL
 from coatbank import store as s
 from coatbank.domain import Donate, Move, jacket, request, sample
 
@@ -47,9 +48,9 @@ def move(i=1, op="claim"):
     return Move(op=op, tag=f"CB-{i:03}", slot=f"R{i:02}")
 
 
-def status(code, fn, *args):
+def status(code, fn, *args, **kwargs):
     with pytest.raises(HTTPException) as e:
-        fn(*args)
+        fn(*args, **kwargs)
     assert e.value.status_code == code
     return e.value
 
@@ -125,9 +126,8 @@ def test_frozen(db):
     send(move())
     status(409, send, bad.model_copy(update={"op": "deliver"}))
     assert status(409, send, move()).detail["alternative"]["tag"] == "CB-002"
-    send(move(1, "deliver"))
     status(409, send, move(1, "deliver"))
-    assert s.read(db, name)["version"] == 2
+    assert s.read(db, name)["version"] == 1
 
 
 def test_guard(db, monkeypatch):
@@ -211,13 +211,14 @@ def test_race(db, same):
     name = create(db, data=d)
     deadline = time.monotonic() + 40
     gate = threading.Barrier(n)
+    started = time.monotonic()
 
     def run(i):
         gate.wait(timeout=10)
         transient = 0
         while True:
             try:
-                a = s.mutate(db, name, "actor", str(i), move(1 if same else i))
+                a = s.mutate(db, name, "actor" + str(i), str(i), move(1 if same else i))
                 assert not a["replay"]
                 return 200, transient, a["diagnostics"]["retries"]
             except HTTPException as e:
@@ -243,8 +244,22 @@ def test_race(db, same):
         "winner retries",
         sum(o[2] for o in outcomes),
     )
+    owners = set(j["actor"] for j in saved["j"].values())
+    assert len(owners) == ok
+    print(
+        "workers",
+        n,
+        "attempts",
+        n + sum(o[1] for o in outcomes),
+        "owners",
+        len(owners),
+        "elapsed_ms",
+        round((time.monotonic() - started) * 1000, 1),
+        "bytes",
+        s.estimate(s.record(name, saved)),
+    )
     assert ok == saved["version"] == (1 if same else 10)
-    assert all(j["status"] == "IN_TRANSIT" for j in saved["j"].values())
+    assert all(j["status"] == "RESERVED" for j in saved["j"].values())
     assert len({j["slot"] for j in saved["j"].values()}) == ok
 
 
@@ -350,7 +365,7 @@ def test_access(db, monkeypatch):
             ),
         )
         monkeypatch.setenv("COATBANK_ACCESS", '{"a":["three"]}')
-        assert api.access("three", req, "") == s.digest("a")
+        assert api.access("three", req, "") == s.digest(["jwt", "a"])
         status(403, api.access, "two", req, "")
         monkeypatch.setenv("COATBANK_ACCESS", '{"a":"three-extra"}')
         status(403, api.access, "three", req, "")
@@ -424,7 +439,7 @@ def test_return_and_stale_route(cancelled):
     from coatbank.inventory import inventory
 
     send, read, approval = cancelled
-    send(Move(op="claim", tag="CB-002", slot="B"), HUB)
+    send(Move(op="claim", tag="CB-002", slot="B"), VOL)
     status(409, send, approval)
     assert propose(read(), CARRIER, read()["version"]) is None
 
@@ -434,17 +449,17 @@ def test_return_and_stale_route(cancelled):
     status(409, send, action("receive"), HUB)
     status(403, send, action("start_return"), HUB)
     send(action("start_return"))
-    assert inventory(read())["carried"] == 2
+    assert inventory(read()) == dict(total=3, hub=2, carried=1, delivered=0)
     status(409, send, Move(op="claim", tag=CARGO, slot="B"))
     status(403, send, action("receive"))
     send(action("receive"), HUB)
     assert read()["j"][CARGO]["status"] == "AVAILABLE"
-    assert inventory(read())["carried"] == 1
+    assert inventory(read()) == dict(total=3, hub=3, carried=0, delivered=0)
     assert read()["j"]["CB-002"]["slot"] == "B"
 
 
 def test_last_destination_race(cancelled, monkeypatch):
-    from coatbank.custody import CARRIER, HUB
+    from coatbank.custody import CARRIER
     from coatbank.inventory import inventory
 
     send, read, approval = cancelled
@@ -470,7 +485,7 @@ def test_last_destination_race(cancelled, monkeypatch):
         codes = list(
             pool.map(
                 run,
-                [(approval, CARRIER), (Move(op="claim", tag="CB-002", slot="B"), HUB)],
+                [(approval, CARRIER), (Move(op="claim", tag="CB-002", slot="B"), VOL)],
             )
         )
     assert sorted(codes) == [200, 409]
