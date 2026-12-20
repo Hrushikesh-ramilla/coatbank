@@ -110,6 +110,13 @@ def check(b):
     p.reload()
     see("2 of 3 matched")
     snap("desktop")
+    click("Compare results")
+    assert p.locator(".six tbody tr").count() == 6
+    snap("orders")
+    click("Synthetic drives")
+    see("Final offer · one change allowed")
+    snap("study")
+    click("Close")
     p.evaluate(
         "Object.defineProperty(navigator, 'clipboard', {value:{writeText: async t=>window.copied=t}})"
     )
@@ -173,6 +180,7 @@ def check(b):
     see("2 of 3 active requests matched")
     click("Find a new destination")
     see("2 of 3 → 3 of 3")
+    p.wait_for_timeout(1800)
     snap("reroute")
     click("Accept as Volunteer 2")
     see("Reroute confirmed")
@@ -257,6 +265,10 @@ def check(b):
     p.reload()
     see("2 of 3 matched")
     snap("phone")
+    click("Compare results")
+    click("Synthetic drives")
+    snap("phone-study")
+    click("Close")
     click("Which sizes would help?")
     click("See moves for L")
     snap("phone-advice")

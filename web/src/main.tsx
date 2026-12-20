@@ -18,6 +18,7 @@ import {
   X,
   Shirt,
 } from "lucide-react";
+import { Comparison } from "./Comparison";
 import { AdviceSheet, Chain } from "./Planning";
 import { Jacket } from "./Jacket";
 import "@fontsource-variable/inter";
@@ -192,6 +193,7 @@ function Board({ name }: { name: Name }) {
   const [pref, prefer] = state("S"),
     [also, accept] = state<Obj>({});
   const [proposal, route] = state<Obj | null>();
+  const [compare, showComparison] = state(false);
   const [inquiry, ask] = state<string | null>(null);
   const side = useRef<HTMLElement>(null);
   const storage = (jobs: Job[]) => {
@@ -473,6 +475,12 @@ function Board({ name }: { name: Name }) {
           <h1>{names[name]}</h1>
         </div>
         <div className="tools line">
+          {name === "three" && (
+            <button onClick={() => showComparison(true)}>
+              Compare results
+            </button>
+          )}
+          {compare && <Comparison close={() => showComparison(false)} />}
           {!error && !retry.length && (
             <div className="success" role="status">
               {busy ? "Working…" : msg}

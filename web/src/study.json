@@ -1,0 +1,87 @@
+{
+  "orders": [
+    {
+      "order": "SML",
+      "direct": 2,
+      "scarce": 2,
+      "app": 3
+    },
+    {
+      "order": "SLM",
+      "direct": 2,
+      "scarce": 2,
+      "app": 3
+    },
+    {
+      "order": "MSL",
+      "direct": 2,
+      "scarce": 2,
+      "app": 3
+    },
+    {
+      "order": "MLS",
+      "direct": 2,
+      "scarce": 2,
+      "app": 3
+    },
+    {
+      "order": "LSM",
+      "direct": 2,
+      "scarce": 2,
+      "app": 3
+    },
+    {
+      "order": "LMS",
+      "direct": 3,
+      "scarce": 3,
+      "app": 3
+    }
+  ],
+  "small": {
+    "drives": 3375,
+    "rows": [
+      {
+        "wins": 190,
+        "ties": 3185,
+        "losses": 0,
+        "extra": 190
+      },
+      {
+        "wins": 162,
+        "ties": 3213,
+        "losses": 0,
+        "extra": 162
+      },
+      {
+        "wins": 138,
+        "ties": 3237,
+        "losses": 0,
+        "extra": 138
+      },
+      {
+        "wins": 8,
+        "ties": 3367,
+        "losses": 0,
+        "extra": 8
+      }
+    ]
+  },
+  "large": {
+    "drives": 100,
+    "rows": [
+      {
+        "wins": 60,
+        "ties": 40,
+        "losses": 0,
+        "extra": 107
+      },
+      {
+        "wins": 38,
+        "ties": 62,
+        "losses": 0,
+        "extra": 55
+      }
+    ]
+  },
+  "seed": 20261220
+}
