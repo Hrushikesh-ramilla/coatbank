@@ -35,29 +35,62 @@ def bedrock(message):
 
 
 def parse(message, provider=None):
-    words = message.lower()
-    points = [p for p in POINTS if p.lower() in words]
-    sizes = re.findall(r"\b(?:xxl|xl|xs|s|m|l|small|medium|large)\b", words)
-    nums = re.findall(r"\b(?:\d+|one|ek|two|do|three|teen)\b", words)
+    words = message.lower().strip()
+    points = [
+        p for p in POINTS if re.search(r"\b" + re.escape(p.lower()) + r"\b", words)
+    ]
+
+    def unclear():
+        raise HTTPException(
+            422,
+            "Specify one collection point and a clear count per size, e.g. 2 M aur 1 L at Civil Lines. / जगह, संख्या और साइज़ स्पष्ट करें।",
+        )
+
     if (
         len(points) != 1
-        or len(sizes) != 1
-        or nums not in (["1"], ["one"], ["ek"])
-        or re.search(
-            r"\b(or|ya|and|aur|not|no|cancel|nahi|zero|four|five|six|seven|eight|nine|ten)\b|[-/]",
-            words,
-        )
+        or re.search(r"[^a-z0-9\s.,!]", words)
+        or re.search(r"\d[.,]\d", words)
     ):
-        raise HTTPException(
-            422, "Specify one jacket, one size and one listed collection point."
-        )
-    draft = Draft(
-        size={"small": "S", "medium": "M", "large": "L"}.get(
-            sizes[0], sizes[0].upper()
-        ),
-        point=points[0],
-        quantity=1,
+        unclear()
+    words = words.replace(points[0].lower(), " ")
+    numbers = {
+        "one": 1,
+        "ek": 1,
+        "two": 2,
+        "do": 2,
+        "three": 3,
+        "teen": 3,
+        "four": 4,
+        "five": 5,
+    }
+    names = {"small": "S", "medium": "M", "large": "L"}
+    sizes = []
+
+    def extract(match):
+        count, size = match.groups()
+        n = numbers.get(count) if count in numbers else int(count)
+        if not 1 <= n <= 25 or len(sizes) + n > 25:
+            unclear()
+        sizes.extend([names.get(size, size.upper())] * n)
+        return " UNIT "
+
+    rest = re.sub(
+        r"\b([0-9]+|one|ek|two|do|three|teen|four|five)\s+(xs|s|m|l|xl|xxl|small|medium|large)\b",
+        extract,
+        words,
     )
+    rest = re.sub(
+        r"\b(jackets?|coat(s)?|at|pe|par|aaya|aaye|hai|hain|donated|received|we|have|got|donation|for|in|to)\b",
+        " ",
+        rest,
+    )
+    if not sizes or not re.fullmatch(
+        r"[\s.,!]*UNIT(?:[\s.,!]+(?:(?:and|aur)\s+)?UNIT)*[\s.,!]*", rest
+    ):
+        unclear()
+    draft = Draft(size=sizes[0], point=points[0], quantity=len(sizes))
+    if len(sizes) > 1:
+        return dict(mode="Local rules", draft=draft, sizes=sizes)
     if provider or os.getenv("COATBANK_MODEL"):
         try:
             if (provider or bedrock)(message) == draft:

@@ -69,6 +69,7 @@ def advice(base, query):
         coat["status"] = "IN_TRANSIT"
         after = offers(locked, query.point)
     useful = [x["size"] for x in before if x["gain"] > 0]
+    message_hi = None
     message = None
     if useful:
         alternatives = (
@@ -80,7 +81,10 @@ def advice(base, query):
             "%d %b, %H:%M IST"
         )
         message = f"One jacket needed at {query.point}. {alternatives} would help. Please confirm before coming. ({stamp})"
+        options = alternatives.replace(" or ", " या ")
+        message_hi = f"{query.point} पर एक जैकेट चाहिए। साइज़ {options} में से कोई एक मदद करेगा। आने से पहले पुष्टि करें। ({stamp})"
     return dict(
+        message_hi=message_hi,
         version=base["version"],
         point=query.point,
         before=before,

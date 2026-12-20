@@ -108,7 +108,9 @@ async function api(
     headers: {
       "Content-Type": "application/json",
       Authorization: "Bearer " + (auth[who] || ""),
-      ...(key ? { "Idempotency-Key": key } : {}),
+      ...(key
+        ? { "Idempotency-Key": key, "X-CoatBank-Confirm": body?.op }
+        : {}),
     },
     body: JSON.stringify(body),
   });
@@ -201,6 +203,8 @@ function Board({ name }: { name: Name }) {
   const [evidence, log] = state<Obj[]>([]),
     [results, race] = state<Obj[]>([]),
     [adding, add] = state(false);
+  const [batch, setBatch] = state<string[]>([]);
+  const [tags, numberTags] = state<string[]>([]);
   const [size, choose] = state("L"),
     [tag, label] = state<string | null>(null),
     [point, place] = state(points[0]),
@@ -373,10 +377,12 @@ function Board({ name }: { name: Name }) {
         label(null);
         parse("");
         setMode("");
+        setBatch([]);
         accept({});
         if (a.op === "reset") race([]);
         const text: Obj = {
           donate: "Donation saved",
+          bundle: "Tagged donation saved",
           request: "Request added",
           escalate: "Urgency updated",
           claim: "Reserved at hub for five minutes",
@@ -398,7 +404,7 @@ function Board({ name }: { name: Name }) {
         first.error.status === 409 &&
         a.version !== undefined &&
         a.version !== current.version &&
-        ["request", "donate", "escalate"].includes(a.op)
+        ["request", "donate", "escalate", "bundle"].includes(a.op)
       ) {
         show(undefined);
         await review({ ...a, version: current.version });
@@ -423,8 +429,18 @@ function Board({ name }: { name: Name }) {
     work(true);
     fail("");
     setMode("");
+    setBatch([]);
     try {
       const out = await api(name + "/parse", { message: draft });
+      if (out.sizes?.length > 1) {
+        setBatch(out.sizes);
+        numberTags(out.sizes.map(() => ""));
+        place(out.draft.point);
+        setMode(
+          out.mode + " · " + out.sizes.join(" + ") + " · " + out.draft.point,
+        );
+        return;
+      }
       choose(out.draft.size);
       place(out.draft.point);
       setMode(out.mode + " · 1 × " + out.draft.size + " · " + out.draft.point);
@@ -487,6 +503,7 @@ function Board({ name }: { name: Name }) {
         onChange={(e) => {
           place(e.target.value);
           setMode("");
+          setBatch([]);
         }}
       >
         {points.map((p) => (
@@ -551,6 +568,7 @@ function Board({ name }: { name: Name }) {
             ask(null);
             choose(s);
             setMode("");
+            setBatch([]);
             review({ op: "donate", size: s, point, tag: tagId, version });
           }}
         />
@@ -1104,6 +1122,7 @@ function Board({ name }: { name: Name }) {
                           onClick={() => {
                             choose(x);
                             setMode("");
+                            setBatch([]);
                           }}
                         >
                           {x}
@@ -1124,7 +1143,10 @@ function Board({ name }: { name: Name }) {
                     </label>
                     {location}
                   </div>
-                  <button className="primary" disabled={block}>
+                  <button
+                    className="primary"
+                    disabled={block || batch.length > 1}
+                  >
                     Preview match <ArrowRight />
                   </button>
                   <button
@@ -1150,6 +1172,7 @@ function Board({ name }: { name: Name }) {
                       onChange={(e) => {
                         parse(e.target.value);
                         setMode("");
+                        setBatch([]);
                       }}
                     />
                     <button
@@ -1160,6 +1183,49 @@ function Board({ name }: { name: Name }) {
                       Read message
                     </button>
                     <strong>{mode}</strong>
+                    {mode && batch.length > 1 && (
+                      <>
+                        <p>Check each jacket and enter its physical tag.</p>
+                        {batch.map((s, i) => (
+                          <label key={i}>
+                            Tag {i + 1} · {s}
+                            <input
+                              maxLength={20}
+                              value={tags[i]}
+                              onChange={(e) =>
+                                numberTags(
+                                  tags.map((v, n) =>
+                                    n === i
+                                      ? e.target.value.trim().toUpperCase()
+                                      : v,
+                                  ),
+                                )
+                              }
+                            />
+                          </label>
+                        ))}
+                        <button
+                          className="primary"
+                          disabled={
+                            block ||
+                            new Set(tags).size !== tags.length ||
+                            tags.some((x) => !x)
+                          }
+                          onClick={() =>
+                            review({
+                              op: "bundle",
+                              point,
+                              items: Object.fromEntries(
+                                tags.map((x, i) => [x, batch[i]]),
+                              ),
+                              version,
+                            })
+                          }
+                        >
+                          Preview tagged donation
+                        </button>
+                      </>
+                    )}
                   </div>
                 </details>
               </section>
@@ -1447,6 +1513,14 @@ function Preview({
           {locked.length} protected
         </strong>
       )}
+      {intent.op === "bundle" && (
+        <p>
+          {intent.point} · {Object.keys(intent.items).length} jackets ·{" "}
+          {Object.keys(intent.items)
+            .map((k) => k + " (" + intent.items[k] + ")")
+            .join(", ")}
+        </p>
+      )}
       {intent.op === "request" && (
         <p>
           {intent.slot} · {intent.count} jackets · {intent.priority} ·{" "}
@@ -1541,7 +1615,13 @@ function Preview({
         <button className="primary grow" disabled={block} onClick={confirm}>
           <Check />
           Confirm{" "}
-          {intent.op === "donate" ? "donation" : del ? "urgency" : "request"}
+          {intent.op === "bundle"
+            ? "tagged donation"
+            : intent.op === "donate"
+              ? "donation"
+              : del
+                ? "urgency"
+                : "request"}
         </button>
       </div>
     </section>

@@ -25,7 +25,7 @@ export function Desk({
   const root = (s: string) => d.r[s].group || s;
   const members =
     slot && d.r[slot] ? slots.filter((s) => root(s) === root(slot)) : [];
-  const [editing,edit]=useState(true);
+  const [editing, edit] = useState(true);
   const [qty, setQty] = useState(members.length);
   const [item, pick] = useState(tag);
   const [who, login] = useState(0);
@@ -97,7 +97,8 @@ export function Desk({
         enter("");
         const change = out.current.change;
         if (data.op === "need") {
-          setQty(change.after);edit(false);
+          setQty(change.after);
+          edit(false);
           pick(change.surplus[0] || change.kept[0] || "");
         }
         const result: Obj = {

@@ -1,6 +1,8 @@
 """Behaviour under actual conditional updates in disposable local drives."""
 
 import os
+import uuid
+import time
 
 os.environ.update(COATBANK_LOCAL="1", COATBANK_TABLE="CoatBankTests")
 from fastapi.testclient import TestClient
@@ -18,10 +20,6 @@ def db():
     client = store.client()
     store.bootstrap(client, ())
     return client
-
-
-import uuid
-import time
 
 
 def scenario(db):
@@ -126,6 +124,36 @@ def test_isolation_and_policy(db, monkeypatch):
                 "/api/delhi", headers={"Authorization": "Bearer " + token}
             ).status_code
             == 403
+        )
+        h = {"Authorization": "Bearer " + token}
+        before = client.get("/api/fresh", headers=h).json()
+        r = client.post(
+            "/api/fresh/save",
+            headers={**h, "Idempotency-Key": "unconfirmed"},
+            json=dict(
+                op="donate",
+                version=before["version"],
+                size="M",
+                tag="NO-WRITE",
+                point="Civil Lines",
+            ),
+        )
+        assert r.status_code == 403
+        from tests.messages import evaluate
+
+        assert evaluate() == (8, 12, 0)
+        import json
+        from pathlib import Path
+
+        for text, target in json.loads(Path("tests/messages.json").read_text()):
+            response = client.post(
+                "/api/fresh/parse", headers=h, json={"message": text}
+            )
+            assert response.status_code == (200 if target else 422)
+        after = client.get("/api/fresh", headers=h).json()
+        assert (
+            after["transactions"] == before["transactions"]
+            and after["version"] == before["version"]
         )
     d = sample("three")
     m = Move(op="claim", tag="CB-001", slot="A")

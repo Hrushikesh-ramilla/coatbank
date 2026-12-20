@@ -329,7 +329,7 @@ def test_intake(db):
             raise ClientError({"Error": {"Code": code}}, "Converse")
 
         assert intake.parse(message, unavailable)["mode"] == "Local rules"
-    for bad in ("L", "1 M or L Kashmere Gate", "2 M Civil Lines"):
+    for bad in ("L", "1 M or L Kashmere Gate", "2 M aur L Civil Lines"):
         status(422, intake.parse, bad)
     assert s.read(db, name)["version"] == 0
     out = intake.dispatch(

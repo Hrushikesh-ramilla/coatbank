@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Sheet } from "./Planning";
+import cost from "./tradeoffs.json";
 import study from "./study.json";
 
 export function Comparison({ close }: { close: () => void }) {
@@ -86,8 +87,8 @@ export function Comparison({ close }: { close: () => void }) {
             </div>
           ))}
           <p className="studyNote">
-            Both direct rules prioritize urgency. Final-offer tests share the
-            same two-jacket plan. Rows overlap.
+            100 drives vs. urgency and fit · {large.rows[0].extra} extra matches
+            · {cost.large.removed} prior pairs removed across all arrivals.
           </p>
         </div>
       )}

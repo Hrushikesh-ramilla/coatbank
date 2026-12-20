@@ -161,7 +161,10 @@ def save(
     response: Response,
     actor=Depends(access),
     idempotency_key: str = Header(min_length=1, max_length=100),
+    x_coatbank_confirm: str = Header(""),
 ):
+    if x_coatbank_confirm != body.op:
+        raise HTTPException(403, "Confirm the exact operation before saving.")
     if body.op == "expire":
         raise HTTPException(403, "Internal action.")
     if body.op == "reset" and (not store.LOCAL or name == "fresh"):

@@ -1,0 +1,62 @@
+{
+  "small": {
+    "drives": 3375,
+    "requests": 10125,
+    "removed": 358,
+    "repeated": 17,
+    "std_gained": 152,
+    "std_lost": 12,
+    "never_std": 1508,
+    "never_high": 1660,
+    "no_compatible_supply": 1950,
+    "app_matched": 6957,
+    "app_preferred": 5367,
+    "app_high_wait": 1660,
+    "app_std_wait": 1508,
+    "direct_matched": 6767,
+    "direct_preferred": 5184,
+    "direct_high_wait": 1710,
+    "direct_std_wait": 1648,
+    "fewest_matched": 6795,
+    "fewest_preferred": 5168,
+    "fewest_high_wait": 1670,
+    "fewest_std_wait": 1660,
+    "p95": 0,
+    "maximum": 2
+  },
+  "large": {
+    "drives": 100,
+    "requests": 2500,
+    "removed": 199,
+    "repeated": 14,
+    "std_gained": 113,
+    "std_lost": 6,
+    "never_std": 148,
+    "never_high": 0,
+    "no_compatible_supply": 0,
+    "app_matched": 2352,
+    "app_preferred": 1909,
+    "app_high_wait": 0,
+    "app_std_wait": 148,
+    "direct_matched": 2245,
+    "direct_preferred": 1949,
+    "direct_high_wait": 0,
+    "direct_std_wait": 255,
+    "fewest_matched": 2297,
+    "fewest_preferred": 1931,
+    "fewest_high_wait": 0,
+    "fewest_std_wait": 203,
+    "p95": 1,
+    "maximum": 3
+  },
+  "example": {
+    "direct": {
+      "0": "S",
+      "2": "M"
+    },
+    "app": {
+      "1": "S",
+      "0": "M"
+    }
+  }
+}

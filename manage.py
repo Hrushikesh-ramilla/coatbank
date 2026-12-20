@@ -221,6 +221,7 @@ def main():
         if task == "verify":
             run(py, "-m", "tests.bench")
             run(py, "-m", "tests.browser")
+            run(py, "-m", "tests.custody_browser")
             package()
     else:
         raise SystemExit(

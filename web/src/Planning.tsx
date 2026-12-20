@@ -17,6 +17,7 @@ type Advice = {
   point: string;
   version: number;
   message: string | null;
+  message_hi: string | null;
 };
 
 export function Sheet({
@@ -96,6 +97,7 @@ export function AdviceSheet({
 }) {
   const [data, set] = useState<Advice>(),
     [error, fail] = useState(""),
+    [hindi, translate] = useState(false),
     [copied, mark] = useState(false),
     [all, expand] = useState(false),
     [open, select] = useState("");
@@ -120,7 +122,9 @@ export function AdviceSheet({
           "The drive changed. Close this preview and refresh the list.",
         );
       if (!alive.current) return;
-      await navigator.clipboard.writeText(data!.message!);
+      await navigator.clipboard.writeText(
+        hindi ? data!.message_hi! : data!.message!,
+      );
       mark(true);
     } catch (e: any) {
       fail(e.message || "Clipboard unavailable.");
@@ -223,7 +227,20 @@ export function AdviceSheet({
               ) : (
                 data.message && (
                   <div className="appeal">
-                    <p>{data.message}</p>
+                    <div>
+                      <p lang={hindi ? "hi" : "en"}>
+                        {hindi ? data.message_hi : data.message}
+                      </p>
+                      <button
+                        className="minor"
+                        onClick={() => {
+                          translate(!hindi);
+                          mark(false);
+                        }}
+                      >
+                        {hindi ? "English" : "हिंदी"}
+                      </button>
+                    </div>
                     <button className="claim" onClick={copy}>
                       {copied ? (
                         <>
