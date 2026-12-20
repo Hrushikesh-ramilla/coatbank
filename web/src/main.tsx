@@ -18,6 +18,7 @@ import {
   X,
   Shirt,
 } from "lucide-react";
+import { AdviceSheet } from "./Planning";
 import { Jacket } from "./Jacket";
 import "@fontsource-variable/inter";
 import "./style.css";
@@ -44,6 +45,8 @@ type Drive = {
   r: Record<string, R>;
   last: Obj;
   estimated_bytes: number;
+  inventory:{total:number;hub:number;carried:number;delivered:number};
+  shortages:Record<string,string>;
 };
 type Job = { intent: Obj; key: string; who: number };
 const sizes = ["XS", "S", "M", "L", "XL", "XXL"];
@@ -183,6 +186,7 @@ function Board({ name }: { name: Name }) {
     [mode, setMode] = state("");
   const [pref, prefer] = state("S"),
     [also, accept] = state<Obj>({});
+  const [inquiry,ask]=state<string|null>(null)
   const side = useRef<HTMLElement>(null);
   const storage = (jobs: Job[]) => {
     sessionStorage.setItem(name, JSON.stringify(jobs));
@@ -419,6 +423,11 @@ function Board({ name }: { name: Name }) {
     list.sort(([a], [b]) => (a || "~").localeCompare(b || "~"));
   return (
     <>
+      {inquiry!==null && <AdviceSheet key={name+version+point+inquiry}
+        pickup={inquiry?{tag:inquiry,...d.j[inquiry]}:undefined}
+        load={()=>api(name+"/advice",{version,point,pickup:inquiry||null})}
+        check={async()=> (await api(name)).version===version}
+        close={()=>ask(null)} preview={s=>{ask(null);choose(s);setMode("");review({op:"donate",size:s,point,tag:tagId,version})}}/>}
       <div className="title line">
         <div>
           <div className="eyebrow">
@@ -568,6 +577,7 @@ function Board({ name }: { name: Name }) {
               </span>
             </div>
           </div>
+          <div className="integrity"><Check/> {d.inventory.total} tags checked · {d.inventory.hub} at hub · {d.inventory.carried} carried · {d.inventory.delivered} delivered</div>
           <div className="row headers">
             <span>Jacket</span>
             <span>Request</span>
@@ -676,9 +686,11 @@ function Board({ name }: { name: Name }) {
                       >
                         {transit ? "Deliver" : "Claim"} <ArrowRight />
                       </button>
+                      {!transit && <button className="minor pickup" disabled={block||!!preview} onClick={()=>ask(k)}>Preview pickup</button>}
                     </>
                   )}
                 </div>
+                {!j && d.shortages[s] && <p className="why">{d.shortages[s]}</p>}
               </div>
             );
           })}
@@ -811,7 +823,7 @@ function Board({ name }: { name: Name }) {
                   <div>
                     <h2>Try a donation</h2>
                     <p>
-                      {name === "three" && remaining.length === 1
+                      {name === "three" && remaining.length === 1 && Object.keys(remaining[0][1].fit).join()==='S'
                         ? "The last person needs a small. Should we take a " +
                           {
                             L: "large",
@@ -868,6 +880,7 @@ function Board({ name }: { name: Name }) {
                   <button className="primary" disabled={block}>
                     Preview match <ArrowRight />
                   </button>
+                  <button className="outline" type="button" disabled={block} onClick={()=>ask("")}>Which sizes would help?</button>
                 </form>
                 <details className="intake">
                   <summary>
@@ -1081,6 +1094,8 @@ function Preview({
           </small>
         </div>
       )}
+      {intent.op==="donate" && steps.length===3 && b>a && entries(d.r).filter(([,r])=>intent.size in r.fit).length===1 && Object.keys(d.r[steps[2][2]].fit).length===1 && (
+        <p className="reason">Only {steps[0][2]} accepts {intent.size}. To free {steps[2][1]} for {steps[2][2]}, {steps[1][2]} needs {steps[0][2]}’s {steps[1][1]}. One change falls short.</p>)}
       {del && (
         <p>
           {steps

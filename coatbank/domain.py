@@ -13,6 +13,7 @@ from pydantic import (
 )
 
 from .solver import LOCKED, solve
+from .inventory import inventory
 
 POINTS = {
     "Kashmere Gate": 0,
@@ -182,7 +183,9 @@ def conflict(d, m):
 
 
 def apply(name, base, m, actor, cache=None):
+    inventory(base)
     d = deepcopy(base)
+    d.setdefault("stock", {k: j["size"] for k, j in base["j"].items()})
     conflict(d, m)
     if isinstance(m, Confirm) and m.version != base["version"]:
         raise HTTPException(409, "The drive changed. Review the updated preview.")
@@ -197,6 +200,7 @@ def apply(name, base, m, actor, cache=None):
         comparison["comparison_ms"] = round((perf_counter() - t) * 1000, 3)
         addition = m.tag
         d["j"][m.tag] = new
+        d["stock"][m.tag] = m.size
     elif isinstance(m, RequestSlot):
         if m.slot in d["r"]:
             raise HTTPException(409, "Choose a new request ID.")
@@ -218,12 +222,14 @@ def apply(name, base, m, actor, cache=None):
         )
     else:
         d = sample(name)
+        d["stock"] = {k: j["size"] for k, j in d["j"].items()}
     if len(d["j"]) > 1200 or len(d["r"]) > 1200:
         raise HTTPException(
             413, "A drive supports at most 1,200 jackets and 1,200 requests."
         )
     prior = {k: j["slot"] for k, j in d["j"].items() if j["status"] == "PLANNED"}
     graph, metrics = solve(d, prior, addition, cache)
+    inventory(d, None if isinstance(m, Reset) else base)
     changes = len(pairs(base).items() - pairs(d).items())
     result = dict(
         op=m.op,

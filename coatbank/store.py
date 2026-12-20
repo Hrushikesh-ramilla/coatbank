@@ -14,6 +14,7 @@ from botocore.exceptions import ClientError, ConnectionError, HTTPClientError
 from fastapi import HTTPException
 
 from .domain import apply, conflict, sample
+from .inventory import inventory
 
 LOCAL = os.getenv("COATBANK_LOCAL") == "1" and not os.getenv("AWS_LAMBDA_FUNCTION_NAME")
 TABLE = os.getenv("COATBANK_TABLE", "CoatBankLocal")
@@ -120,6 +121,7 @@ def bootstrap(db, names=NAMES):
             )
     for name in names:
         d = sample(name)
+        d["stock"] = {k: j["size"] for k, j in d["j"].items()}
         d.update(created_at=int(time.time()), updated_at=int(time.time()))
         item = record(name, d)
         estimate(item)
@@ -150,7 +152,8 @@ def unpack(item):
 
 def public(d):
     return {
-        **d,
+        **{k: v for k, v in d.items() if k != "stock"},
+        "inventory": inventory(d),
         "j": {
             k: {a: b for a, b in j.items() if a != "actor"} for k, j in d["j"].items()
         },

@@ -13,6 +13,7 @@ from mangum import Mangum
 from pydantic import Field
 
 from . import intake, store
+from .planning import Inquiry, advice, shortages
 from .domain import POINTS, Action, Input, apply
 
 sessions = {}
@@ -99,8 +100,14 @@ def state(name: str, actor=Depends(access)):
     return dict(
         **store.public(d),
         summary=intake.summary(d),
+        shortages=shortages(d),
         estimated_bytes=store.estimate(store.record(name, d)),
     )
+
+
+@app.post("/api/{name}/advice")
+def recommend(name: str, body: Inquiry, actor=Depends(access)):
+    return advice(store.read(db, name), body)
 
 
 class Message(Input):

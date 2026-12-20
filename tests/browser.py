@@ -78,9 +78,11 @@ def check(b):
         )
         page.on(
             "response",
-            lambda res: failures.append((res.url.split("?")[0], res.status))
-            if res.status >= 400
-            else None,
+            lambda res: (
+                failures.append((res.url.split("?")[0], res.status))
+                if res.status >= 400
+                else None
+            ),
         )
 
     watch(p)
@@ -108,6 +110,28 @@ def check(b):
     p.reload()
     see("2 of 3 matched")
     snap("desktop")
+    p.evaluate(
+        "Object.defineProperty(navigator, 'clipboard', {value:{writeText: async t=>window.copied=t}})"
+    )
+    click("Which sizes would help?")
+    see("S, M or L")
+    click("Copy request")
+    see("Copied")
+    assert "Kashmere Gate" in p.evaluate("window.copied")
+    click("Show all six sizes")
+    assert p.locator(".offer").count() == 6
+    click("See moves for L")
+    expect(p.locator(".chain strong")).to_have_text(
+        ["Request B", "Request A", "Request C"]
+    )
+    click("Close")
+    saved = p.locator("footer").inner_text()
+    click("Preview pickup")
+    see("Helpful after pickup")
+    expect(p.locator(".beforeAfter b")).to_have_text(["S", "M", "L", "S"])
+    click("Close without claiming")
+    expect(p.locator("footer")).to_have_text(saved)
+    print("PASS all sizes, anonymous clipboard payload, moves and read-only pickup")
     btn("Preview match").focus()
     p.keyboard.press("Enter")
     see("Direct assignment 2/3 · CoatBank 3/3")
