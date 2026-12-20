@@ -4,8 +4,8 @@ os.environ.update(COATBANK_LOCAL="1", COATBANK_TABLE="CoatBankTests")
 import threading
 import time
 import uuid
-from statistics import median
 from concurrent.futures import ThreadPoolExecutor
+from statistics import median
 
 import pytest
 from botocore.exceptions import ClientError, ReadTimeoutError
@@ -354,3 +354,125 @@ def test_access(db, monkeypatch):
         status(403, api.access, "two", req, "")
         monkeypatch.setenv("COATBANK_ACCESS", '{"a":"three-extra"}')
         status(403, api.access, "three", req, "")
+
+
+@pytest.fixture
+def cancelled(db):
+    from coatbank.custody import CARGO, CARRIER, HUB, propose
+    from coatbank.domain import Reset, Transfer
+
+    s.bootstrap(db, ("rescue",))
+
+    def send(action, actor=CARRIER, key=None):
+        return s.mutate(db, "rescue", actor, key or uuid.uuid4().hex, action)
+
+    def read():
+        return s.read(db, "rescue")
+
+    send(Reset(op="reset", version=read()["version"]), HUB)
+    send(Transfer(op="cancel_stop", tag=CARGO, version=read()["version"]), HUB)
+    d = read()
+    assert len(d["r"]) == 3 and "D" not in d["r"]
+    offer = propose(d, CARRIER, d["version"])
+    assert read() == d and offer["changed"] == 2 and offer["gain"] == 1
+    from coatbank.domain import Reroute
+
+    return (
+        send,
+        read,
+        Reroute(
+            op="reroute",
+            tag=CARGO,
+            version=d["version"],
+            assignments=offer["assignments"],
+        ),
+    )
+
+
+def test_reroute_receipt(cancelled, db, monkeypatch):
+    from coatbank.custody import CARGO, CARRIER, HUB
+    from coatbank.inventory import inventory, pairs
+
+    send, read, approval = cancelled
+    status(403, send, approval, HUB)
+    invalid = approval.model_copy(update={"assignments": {CARGO: "A"}})
+    status(409, send, invalid)
+    for op in ("claim", "deliver"):
+        status(409, send, Move(op=op, tag=CARGO, slot="D"))
+    key = uuid.uuid4().hex
+    original = db.transact_write_items
+
+    def lost(**kw):
+        original(**kw)
+        raise ReadTimeoutError(endpoint_url="local")
+
+    monkeypatch.setattr(db, "transact_write_items", lost)
+    assert send(approval, CARRIER, key)["replay"]
+    assert send(approval, CARRIER, key)["replay"]
+    status(422, send, invalid, CARRIER, key)
+    d = read()
+    assert d["version"] == approval.version + 1
+    assert pairs(d) == {"CB-001": "C", "CB-002": "A", CARGO: "B"}
+    assert d["j"][CARGO]["actor"] == CARRIER
+    assert inventory(d) == dict(total=3, hub=2, carried=1, delivered=0)
+    status(403, send, Move(op="deliver", tag=CARGO, slot="B"), HUB)
+
+
+def test_return_and_stale_route(cancelled):
+    from coatbank.custody import CARGO, CARRIER, HUB, propose
+    from coatbank.domain import Transfer
+    from coatbank.inventory import inventory
+
+    send, read, approval = cancelled
+    send(Move(op="claim", tag="CB-002", slot="B"), HUB)
+    status(409, send, approval)
+    assert propose(read(), CARRIER, read()["version"]) is None
+
+    def action(op):
+        return Transfer(op=op, tag=CARGO, version=read()["version"])
+
+    status(409, send, action("receive"), HUB)
+    status(403, send, action("start_return"), HUB)
+    send(action("start_return"))
+    assert inventory(read())["carried"] == 2
+    status(409, send, Move(op="claim", tag=CARGO, slot="B"))
+    status(403, send, action("receive"))
+    send(action("receive"), HUB)
+    assert read()["j"][CARGO]["status"] == "AVAILABLE"
+    assert inventory(read())["carried"] == 1
+    assert read()["j"]["CB-002"]["slot"] == "B"
+
+
+def test_last_destination_race(cancelled, monkeypatch):
+    from coatbank.custody import CARRIER, HUB
+    from coatbank.inventory import inventory
+
+    send, read, approval = cancelled
+    snapshot = s.snapshot
+    gate = threading.Barrier(2)
+
+    def synchronized(*args):
+        rec, d = snapshot(*args)
+        if d["version"] == approval.version:
+            gate.wait(6)
+        return rec, d
+
+    monkeypatch.setattr(s, "snapshot", synchronized)
+
+    def run(pair):
+        try:
+            send(*pair)
+            return 200
+        except HTTPException as exc:
+            return exc.status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        codes = list(
+            pool.map(
+                run,
+                [(approval, CARRIER), (Move(op="claim", tag="CB-002", slot="B"), HUB)],
+            )
+        )
+    assert sorted(codes) == [200, 409]
+    assert inventory(read())["total"] == 3
+    assert read()["version"] == approval.version + 1

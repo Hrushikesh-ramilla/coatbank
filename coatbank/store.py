@@ -1,6 +1,5 @@
 """Only the DynamoDB transaction makes an action durable."""
 
-import hashlib
 import json
 import os
 import random
@@ -13,12 +12,13 @@ from botocore.config import Config
 from botocore.exceptions import ClientError, ConnectionError, HTTPClientError
 from fastapi import HTTPException
 
+from .custody import digest
 from .domain import apply, conflict, sample
 from .inventory import inventory
 
 LOCAL = os.getenv("COATBANK_LOCAL") == "1" and not os.getenv("AWS_LAMBDA_FUNCTION_NAME")
 TABLE = os.getenv("COATBANK_TABLE", "CoatBankLocal")
-NAMES = ("three", "delhi", "two", "fresh")
+NAMES = ("three", "delhi", "two") + (("rescue",) if LOCAL else ()) + ("fresh",)
 LIMIT = 345000
 PUT = "attribute_not_exists(PK) OR expires_at <= :now"
 UPDATE = "version = :expected"
@@ -64,12 +64,6 @@ def client():
 
 def encode(x):
     return json.dumps(x, separators=(",", ":"), ensure_ascii=False)
-
-
-def digest(value):
-    return hashlib.sha256(
-        json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
 
 
 def key(name, sk="STATE"):

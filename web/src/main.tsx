@@ -18,7 +18,7 @@ import {
   X,
   Shirt,
 } from "lucide-react";
-import { AdviceSheet } from "./Planning";
+import { AdviceSheet, Chain } from "./Planning";
 import { Jacket } from "./Jacket";
 import "@fontsource-variable/inter";
 import "./style.css";
@@ -27,6 +27,7 @@ const names = {
   three: "Three jackets",
   delhi: "Delhi winter drive",
   two: "Two volunteers",
+  rescue: "Reroute",
   fresh: "Fresh drive",
 };
 type Name = keyof typeof names;
@@ -45,8 +46,10 @@ type Drive = {
   r: Record<string, R>;
   last: Obj;
   estimated_bytes: number;
-  inventory:{total:number;hub:number;carried:number;delivered:number};
-  shortages:Record<string,string>;
+  inventory: { total: number; hub: number; carried: number; delivered: number };
+  shortages: Record<string, string>;
+  returned?: boolean;
+  cancelled?: { slot: string; point: string };
 };
 type Job = { intent: Obj; key: string; who: number };
 const sizes = ["XS", "S", "M", "L", "XL", "XXL"];
@@ -134,15 +137,17 @@ function App() {
             CoatBank
           </div>
           <nav>
-            {(Object.keys(names) as Name[]).slice(0, 3).map((n) => (
-              <button
-                key={n}
-                aria-current={name === n}
-                onClick={() => setName(n)}
-              >
-                {names[n]}
-              </button>
-            ))}
+            {(Object.keys(names) as Name[])
+              .slice(0, local && ready ? 4 : 3)
+              .map((n) => (
+                <button
+                  key={n}
+                  aria-current={name === n}
+                  onClick={() => setName(n)}
+                >
+                  {names[n]}
+                </button>
+              ))}
           </nav>
           <button
             className="fresh"
@@ -186,13 +191,28 @@ function Board({ name }: { name: Name }) {
     [mode, setMode] = state("");
   const [pref, prefer] = state("S"),
     [also, accept] = state<Obj>({});
-  const [inquiry,ask]=state<string|null>(null)
+  const [proposal, route] = state<Obj | null>();
+  const [inquiry, ask] = state<string | null>(null);
   const side = useRef<HTMLElement>(null);
   const storage = (jobs: Job[]) => {
     sessionStorage.setItem(name, JSON.stringify(jobs));
     queue(jobs);
   };
+  async function reviewRoute() {
+    work(true);
+    fail("");
+    say("");
+    try {
+      route((await api(name + "/route", { version: d!.version }, 1)).offer);
+    } catch (e: any) {
+      notice(e);
+      await load().catch(() => {});
+    } finally {
+      work(false);
+    }
+  }
   async function load() {
+    route(undefined);
     const data = await api(name);
     set((old) => (old && old.version > data.version ? old : data));
     return data;
@@ -306,6 +326,10 @@ function Board({ name }: { name: Name }) {
           claim: "Jacket in transit",
           deliver: "Delivery recorded",
           reset: "Sample reset",
+          cancel_stop: "Destination D cancelled",
+          start_return: "Return started",
+          reroute: "New destination confirmed",
+          receive: "Physical return confirmed",
         };
         say(
           dual
@@ -318,7 +342,7 @@ function Board({ name }: { name: Name }) {
         first.error.status === 409 &&
         a.version !== undefined &&
         a.version !== current.version &&
-        a.op !== "reset"
+        ["request", "donate", "escalate"].includes(a.op)
       ) {
         show(undefined);
         await review({ ...a, version: current.version });
@@ -419,15 +443,27 @@ function Board({ name }: { name: Name }) {
     ...remaining.map(([s]) => [s, ""]),
     ...js.map(([k, j]) => [j.slot, k]),
   ];
-  if (name === "three")
+  if (name === "three" || name === "rescue")
     list.sort(([a], [b]) => (a || "~").localeCompare(b || "~"));
   return (
     <>
-      {inquiry!==null && <AdviceSheet key={name+version+point+inquiry}
-        pickup={inquiry?{tag:inquiry,...d.j[inquiry]}:undefined}
-        load={()=>api(name+"/advice",{version,point,pickup:inquiry||null})}
-        check={async()=> (await api(name)).version===version}
-        close={()=>ask(null)} preview={s=>{ask(null);choose(s);setMode("");review({op:"donate",size:s,point,tag:tagId,version})}}/>}
+      {inquiry !== null && (
+        <AdviceSheet
+          key={name + version + point + inquiry}
+          pickup={inquiry ? { tag: inquiry, ...d.j[inquiry] } : undefined}
+          load={() =>
+            api(name + "/advice", { version, point, pickup: inquiry || null })
+          }
+          check={async () => (await api(name)).version === version}
+          close={() => ask(null)}
+          preview={(s) => {
+            ask(null);
+            choose(s);
+            setMode("");
+            review({ op: "donate", size: s, point, tag: tagId, version });
+          }}
+        />
+      )}
       <div className="title line">
         <div>
           <div className="eyebrow">
@@ -451,18 +487,20 @@ function Board({ name }: { name: Name }) {
               Reset sample
             </button>
           )}
-          <button
-            className="outline"
-            disabled={block}
-            onClick={() => {
-              show(undefined);
-              add(true);
-              scroll();
-            }}
-          >
-            <Plus />
-            Add request
-          </button>
+          {name !== "rescue" && (
+            <button
+              className="outline"
+              disabled={block}
+              onClick={() => {
+                show(undefined);
+                add(true);
+                scroll();
+              }}
+            >
+              <Plus />
+              Add request
+            </button>
+          )}
         </div>
       </div>
       {(error || retry.length > 0) && (
@@ -577,7 +615,11 @@ function Board({ name }: { name: Name }) {
               </span>
             </div>
           </div>
-          <div className="integrity"><Check/> {d.inventory.total} tags checked · {d.inventory.hub} at hub · {d.inventory.carried} carried · {d.inventory.delivered} delivered</div>
+          <div className="integrity">
+            <Check /> {d.inventory.total} tags checked · {d.inventory.hub} at
+            hub · {d.inventory.carried} carried · {d.inventory.delivered}{" "}
+            delivered
+          </div>
           <div className="row headers">
             <span>Jacket</span>
             <span>Request</span>
@@ -635,13 +677,17 @@ function Board({ name }: { name: Name }) {
                     </small>
                   </div>
                 ) : (
-                  <strong>Unassigned</strong>
+                  <strong>
+                    {["DIVERTED", "RETURNING"].includes(j.status)
+                      ? "Stop cancelled"
+                      : "Unassigned"}
+                  </strong>
                 )}
                 <div className="action">
                   {!j ? (
                     r.priority === "Critical" ? (
                       <span>Critical</span>
-                    ) : name === "three" ? (
+                    ) : name === "three" || name === "rescue" ? (
                       <span>
                         <Clock3 />
                         Waiting
@@ -657,7 +703,13 @@ function Board({ name }: { name: Name }) {
                       </button>
                     )
                   ) : !s ? (
-                    <span>Available</span>
+                    <span>
+                      {j.status === "DIVERTED"
+                        ? "With carrier"
+                        : j.status === "RETURNING"
+                          ? "Returning"
+                          : "Available"}
+                    </span>
                   ) : j.status === "DELIVERED" ? (
                     <span>
                       <Check />
@@ -676,27 +728,67 @@ function Board({ name }: { name: Name }) {
                         className="claim"
                         onClick={() =>
                           save([
-                            job({
-                              op: transit ? "deliver" : "claim",
-                              tag: k,
-                              slot: s,
-                            }),
+                            job(
+                              {
+                                op: transit ? "deliver" : "claim",
+                                tag: k,
+                                slot: s,
+                              },
+                              name === "rescue" &&
+                                k === "CB-003" &&
+                                !d.returned &&
+                                transit
+                                ? 1
+                                : 0,
+                            ),
                           ])
                         }
                       >
                         {transit ? "Deliver" : "Claim"} <ArrowRight />
                       </button>
-                      {!transit && <button className="minor pickup" disabled={block||!!preview} onClick={()=>ask(k)}>Preview pickup</button>}
+                      {!transit && (
+                        <button
+                          className="minor pickup"
+                          disabled={block || !!preview}
+                          onClick={() => ask(k)}
+                        >
+                          Preview pickup
+                        </button>
+                      )}
                     </>
                   )}
                 </div>
-                {!j && d.shortages[s] && <p className="why">{d.shortages[s]}</p>}
+                {!j && d.shortages[s] && (
+                  <p className="why">{d.shortages[s]}</p>
+                )}
               </div>
             );
           })}
         </section>
         <aside ref={side}>
-          {preview && pending ? (
+          {name === "rescue" ? (
+            <RoutePanel
+              d={d}
+              offer={proposal}
+              block={block}
+              propose={reviewRoute}
+              commit={(op, who) =>
+                save([
+                  job(
+                    {
+                      op,
+                      version,
+                      tag: "CB-003",
+                      ...(op === "reroute"
+                        ? { assignments: proposal!.assignments }
+                        : {}),
+                    },
+                    who,
+                  ),
+                ])
+              }
+            />
+          ) : preview && pending ? (
             <Preview
               d={d}
               p={preview}
@@ -823,7 +915,9 @@ function Board({ name }: { name: Name }) {
                   <div>
                     <h2>Try a donation</h2>
                     <p>
-                      {name === "three" && remaining.length === 1 && Object.keys(remaining[0][1].fit).join()==='S'
+                      {name === "three" &&
+                      remaining.length === 1 &&
+                      Object.keys(remaining[0][1].fit).join() === "S"
                         ? "The last person needs a small. Should we take a " +
                           {
                             L: "large",
@@ -880,7 +974,14 @@ function Board({ name }: { name: Name }) {
                   <button className="primary" disabled={block}>
                     Preview match <ArrowRight />
                   </button>
-                  <button className="outline" type="button" disabled={block} onClick={()=>ask("")}>Which sizes would help?</button>
+                  <button
+                    className="outline"
+                    type="button"
+                    disabled={block}
+                    onClick={() => ask("")}
+                  >
+                    Which sizes would help?
+                  </button>
                 </form>
                 <details className="intake">
                   <summary>
@@ -918,6 +1019,156 @@ function Board({ name }: { name: Name }) {
         </aside>
       </div>
     </>
+  );
+}
+
+function RoutePanel({
+  d,
+  offer,
+  block,
+  propose,
+  commit,
+}: {
+  d: Drive;
+  offer?: Obj | null;
+  block: boolean;
+  propose: () => void;
+  commit: (op: string, who: number) => void;
+}) {
+  const coat = d.j["CB-003"],
+    total = entries(d.r).length;
+  const rerouted =
+    !d.returned && coat.status === "IN_TRANSIT" && coat.slot !== "D";
+  const returning = coat.status === "RETURNING",
+    diverted = coat.status === "DIVERTED";
+  return (
+    <section className="panel space stack route">
+      <div className="eyebrow">
+        Local exercise ·{" "}
+        {returning || !d.cancelled
+          ? "Hub desk"
+          : diverted
+            ? "Carrier review"
+            : "Packing list"}
+      </div>
+      {!d.cancelled && coat.status === "DELIVERED" ? (
+        <h2>D received the jacket</h2>
+      ) : !d.cancelled ? (
+        <>
+          <h2>Delivery to D</h2>
+          <p>
+            Volunteer 2 is carrying the large jacket to Yamuna Shelter. Request
+            C still needs a small.
+          </p>
+          <div className="compare">
+            <b>CB-003 · L → D</b>
+            <br />
+            In transit · Volunteer 2
+          </div>
+          <button
+            className="primary"
+            disabled={block || coat.status !== "IN_TRANSIT"}
+            onClick={() => commit("cancel_stop", 0)}
+          >
+            Record cancellation from D
+          </button>
+        </>
+      ) : (
+        <>
+          <h2>
+            {returning
+              ? "On the way back"
+              : diverted
+                ? "D cancelled mid-route"
+                : rerouted
+                  ? "Reroute confirmed"
+                  : coat.status === "DELIVERED"
+                    ? "Delivery recorded"
+                    : "Return received"}
+          </h2>
+          <p>
+            D is closed · {total} active requests.{" "}
+            {diverted || returning ? "Volunteer 2 still holds CB-003." : ""}
+          </p>
+          {diverted &&
+            (offer === undefined ? (
+              <>
+                <div className="compare">
+                  <b>
+                    {count(d)} of {total} active requests matched
+                  </b>
+                  <br />
+                  The large is off the packing table.
+                </div>
+                <button disabled={block} className="primary" onClick={propose}>
+                  Find a new destination <ArrowRight />
+                </button>
+              </>
+            ) : offer ? (
+              <div className="proposal">
+                <strong>
+                  {count(d)} of {total} → {count(d) + offer.gain} of {total}{" "}
+                  active matches
+                </strong>
+                <p>
+                  {offer.point} · {offer.km} km from hub · sample route
+                </p>
+                <Chain moves={offer.moves} />
+                <p>{offer.changed} packing changes · No new donation</p>
+                <button
+                  className="primary"
+                  disabled={block || offer.version !== d.version}
+                  onClick={() => commit("reroute", 1)}
+                >
+                  Accept as Volunteer 2 <Check />
+                </button>
+              </div>
+            ) : (
+              <p>
+                No eligible stop on this route. Return the jacket to the hub.
+              </p>
+            ))}
+          {diverted && (
+            <button
+              className="outline"
+              disabled={block}
+              onClick={() => commit("start_return", 1)}
+            >
+              Start return
+            </button>
+          )}
+          {returning && (
+            <>
+              <p>
+                Keep this jacket off the list until it physically arrives at
+                Kashmere Gate.
+              </p>
+              <button
+                className="primary"
+                disabled={block}
+                onClick={() => commit("receive", 0)}
+              >
+                Hub · Confirm physical receipt
+              </button>
+            </>
+          )}
+          {rerouted && (
+            <div className="compare">
+              <b>CB-003 · L → {coat.slot}</b>
+              <br />
+              Volunteer 2 · In transit to {d.r[coat.slot].point}
+            </div>
+          )}
+        </>
+      )}
+      <div className="register">
+        <Check /> {d.inventory.total} tags accounted for
+      </div>
+      <small>
+        {d.inventory.hub} at hub · {d.inventory.carried} with volunteers ·{" "}
+        {d.inventory.delivered} delivered
+      </small>
+    </section>
   );
 }
 
@@ -1094,8 +1345,17 @@ function Preview({
           </small>
         </div>
       )}
-      {intent.op==="donate" && steps.length===3 && b>a && entries(d.r).filter(([,r])=>intent.size in r.fit).length===1 && Object.keys(d.r[steps[2][2]].fit).length===1 && (
-        <p className="reason">Only {steps[0][2]} accepts {intent.size}. To free {steps[2][1]} for {steps[2][2]}, {steps[1][2]} needs {steps[0][2]}’s {steps[1][1]}. One change falls short.</p>)}
+      {intent.op === "donate" &&
+        steps.length === 3 &&
+        b > a &&
+        entries(d.r).filter(([, r]) => intent.size in r.fit).length === 1 &&
+        Object.keys(d.r[steps[2][2]].fit).length === 1 && (
+          <p className="reason">
+            Only {steps[0][2]} accepts {intent.size}. To free {steps[2][1]} for{" "}
+            {steps[2][2]}, {steps[1][2]} needs {steps[0][2]}’s {steps[1][1]}.
+            One change falls short.
+          </p>
+        )}
       {del && (
         <p>
           {steps

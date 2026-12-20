@@ -1,10 +1,9 @@
 from collections import Counter
-from .solver import LOCKED
 
-HELD = {"DIVERTED", "RETURNING"}
+from .solver import HELD, LOCKED
 
 
-def inventory(d, before=None):
+def inventory(d, before=None, cancelled=None):
     """Reconcile the intake register against physical tags and destinations."""
     tags = {k: j["size"] for k, j in d["j"].items()}
     if tags != d.get("stock", tags):
@@ -31,7 +30,15 @@ def inventory(d, before=None):
             new = d["j"].get(k)
             if not new or new["size"] != j["size"] or j["point"] != new["point"]:
                 raise ValueError("Tag lost or altered")
-            if j["status"] in LOCKED:
+            if k == cancelled:
+                if (
+                    j["status"] != "IN_TRANSIT"
+                    or new["status"] != "DIVERTED"
+                    or new.get("actor") != j.get("actor")
+                    or j["slot"] in d["r"]
+                ):
+                    raise ValueError("Invalid cancellation")
+            elif j["status"] in LOCKED:
                 allowed = {j["status"], "DELIVERED"}
                 if new["status"] not in allowed or new["slot"] != j["slot"]:
                     raise ValueError("Protected destination changed")
@@ -41,4 +48,35 @@ def inventory(d, before=None):
         raise ValueError("Unbalanced custody")
     return dict(
         total=len(tags), hub=hub, carried=carried, delivered=counts["DELIVERED"]
+    )
+
+
+def pairs(d):
+    return {k: j["slot"] for k, j in d["j"].items() if j["slot"]}
+
+
+def differences(base, proposed, first):
+    old, new = pairs(base), pairs(proposed)
+    previous = {v: k for k, v in old.items()}
+    moves = {k: s for k, s in new.items() if old.get(k) != s}
+    chain = []
+    while moves:
+        tag = first if first in moves else next(iter(moves))
+        s = moves.pop(tag)
+        chain.append(
+            dict(tag=tag, size=proposed["j"][tag]["size"], slot=s, prior=old.get(tag))
+        )
+        first = previous.get(s)
+    covered = set(new.values()) - set(old.values())
+    waiting = set(old.values()) - set(new.values())
+    delta = Counter(proposed["r"][s]["priority"] for s in covered)
+    delta.subtract(base["r"][s]["priority"] for s in waiting)
+    return dict(
+        gain=len(new) - len(old),
+        changed=len(old.items() - new.items()),
+        urgency={p: delta[p] for p in ("Critical", "High", "Standard")},
+        covered=sorted(covered),
+        waiting=sorted(waiting),
+        moves=chain,
+        assignments=new,
     )

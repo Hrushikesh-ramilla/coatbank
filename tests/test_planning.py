@@ -1,9 +1,11 @@
 from copy import deepcopy
+
 import pytest
 from fastapi import HTTPException
-from coatbank.domain import sample, Donate, apply
-from coatbank.planning import advice, Inquiry, shortages, OFFER
+
+from coatbank.domain import Donate, apply, sample
 from coatbank.inventory import inventory
+from coatbank.planning import OFFER, Inquiry, advice, shortages
 
 
 def test_offers_are_alternatives():

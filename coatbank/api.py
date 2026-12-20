@@ -13,8 +13,9 @@ from mangum import Mangum
 from pydantic import Field
 
 from . import intake, store
+from .custody import propose
+from .domain import POINTS, Action, Confirm, Input, apply
 from .planning import Inquiry, advice, shortages
-from .domain import POINTS, Action, Input, apply
 
 sessions = {}
 db = None
@@ -66,7 +67,7 @@ if store.LOCAL:
 
 
 def access(name: str, req: Request, authorization: str = Header("")):
-    if name not in store.NAMES:
+    if name not in store.NAMES or (name == "rescue" and not store.LOCAL):
         raise HTTPException(404)
     if store.LOCAL:
         actor, expires = sessions.get(authorization.removeprefix("Bearer "), (None, 0))
@@ -103,6 +104,13 @@ def state(name: str, actor=Depends(access)):
         shortages=shortages(d),
         estimated_bytes=store.estimate(store.record(name, d)),
     )
+
+
+@app.post("/api/{name}/route")
+def route(name: str, body: Confirm, actor=Depends(access)):
+    if not store.LOCAL or name != "rescue":
+        raise HTTPException(403)
+    return dict(offer=propose(store.read(db, name), actor, body.version))
 
 
 @app.post("/api/{name}/advice")

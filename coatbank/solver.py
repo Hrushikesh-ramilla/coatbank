@@ -6,6 +6,7 @@ from time import perf_counter
 
 S, T = "@", "~"
 LOCKED = {"IN_TRANSIT", "DELIVERED"}
+HELD = {"DIVERTED", "RETURNING"}
 
 
 def km(j, r):
@@ -21,7 +22,11 @@ def split(d):
     ):
         raise ValueError("Invalid locked destination")
     return (
-        {k: j for k, j in d["j"].items() if k not in frozen},
+        {
+            k: j
+            for k, j in d["j"].items()
+            if k not in frozen and j["status"] not in HELD
+        },
         {k: r for k, r in d["r"].items() if k not in taken},
         frozen,
     )
@@ -247,7 +252,7 @@ def solve(d, prior, addition=None, cache=None):
         graph = Graph(d, 0, {}).install(result)
     end = perf_counter()
     for k, j in d["j"].items():
-        if k not in graph.locked:
+        if k not in graph.locked and j["status"] not in HELD:
             j.update(
                 slot=result.get(k), status="PLANNED" if k in result else "AVAILABLE"
             )

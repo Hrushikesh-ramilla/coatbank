@@ -12,8 +12,9 @@ from pydantic import (
     model_validator,
 )
 
-from .solver import LOCKED, solve
-from .inventory import inventory
+from .custody import CARGO, CARRIER, transfer
+from .inventory import inventory, pairs
+from .solver import HELD, LOCKED, solve
 
 POINTS = {
     "Kashmere Gate": 0,
@@ -79,12 +80,24 @@ class Move(Input):
     slot: ID
 
 
+class Transfer(Confirm):
+    op: Literal["cancel_stop", "start_return", "receive"]
+    tag: ID
+
+
+class Reroute(Confirm):
+    op: Literal["reroute"]
+    tag: ID
+    assignments: dict[str, str] = Field(max_length=4)
+
+
 class Reset(Confirm):
     op: Literal["reset"]
 
 
 Action = Annotated[
-    Union[Donate, RequestSlot, Escalate, Move, Reset], Field(discriminator="op")
+    Union[Donate, RequestSlot, Escalate, Move, Reset, Transfer, Reroute],
+    Field(discriminator="op"),
 ]
 validate = TypeAdapter(Action)
 
@@ -105,13 +118,17 @@ def request(size, priority="Standard", point="Kashmere Gate", other=None):
 
 def sample(name):
     d = dict(j={}, r={}, bounds=[500, 100], version=0, transactions=0)
-    if name == "three":
+    if name in ("three", "rescue"):
         d["r"] = {
             "A": request("S", "High", other={"M": 1}),
             "B": request("M", "High", other={"L": 1}),
             "C": request("S"),
         }
         d["j"] = {"CB-001": jacket("S"), "CB-002": jacket("M")}
+    if name == "rescue":
+        d["r"]["B"] = request("M", "High", "Civil Lines", {"L": 1})
+        d["r"]["D"] = request("L", point="Yamuna Shelter")
+        d["j"][CARGO] = dict(jacket("L", slot="D", status="IN_TRANSIT"), actor=CARRIER)
     if name in ("delhi", "two"):
         for i in range(1, 26 if name == "delhi" else 5):
             point = list(POINTS)[(i - 1) % 5]
@@ -142,10 +159,6 @@ def sample(name):
     return d
 
 
-def pairs(d):
-    return {k: j["slot"] for k, j in d["j"].items() if j["slot"]}
-
-
 def direct(d, new):
     old = pairs(d)
     taken = set(old.values())
@@ -161,6 +174,8 @@ def conflict(d, m):
         return
     j = d["j"].get(m.tag)
     r = d["r"].get(m.slot)
+    if j and j["status"] in HELD:
+        raise HTTPException(409, "Jacket is still with the carrier.")
     if not j or not r:
         raise HTTPException(422, "Unknown tag or request")
     if m.op == "deliver":
@@ -191,7 +206,13 @@ def apply(name, base, m, actor, cache=None):
         raise HTTPException(409, "The drive changed. Review the updated preview.")
     addition = None
     comparison = {}
-    if isinstance(m, Donate):
+    if name == "rescue" and isinstance(m, (Donate, RequestSlot, Escalate)):
+        raise HTTPException(403, "This sample only handles pickups and cancellations.")
+    if isinstance(m, (Transfer, Reroute)):
+        if name != "rescue":
+            raise HTTPException(403, "Local route exercise only.")
+        transfer(d, m, actor)
+    elif isinstance(m, Donate):
         if m.tag in d["j"]:
             raise HTTPException(409, "Tag already recorded. Check the physical tag.")
         new = jacket(m.size, m.point)
@@ -215,6 +236,12 @@ def apply(name, base, m, actor, cache=None):
             raise HTTPException(409, "Choose a waiting request.")
         d["r"][m.slot]["priority"] = "Critical"
     elif isinstance(m, Move):
+        if (
+            name == "rescue"
+            and m.op == "deliver"
+            and d["j"][m.tag].get("actor") != actor
+        ):
+            raise HTTPException(403, "Only the carrier can deliver.")
         d["j"][m.tag].update(
             slot=m.slot,
             status="IN_TRANSIT" if m.op == "claim" else "DELIVERED",
@@ -229,7 +256,13 @@ def apply(name, base, m, actor, cache=None):
         )
     prior = {k: j["slot"] for k, j in d["j"].items() if j["status"] == "PLANNED"}
     graph, metrics = solve(d, prior, addition, cache)
-    inventory(d, None if isinstance(m, Reset) else base)
+    inventory(
+        d,
+        None if isinstance(m, Reset) else base,
+        m.tag if m.op == "cancel_stop" else None,
+    )
+    if isinstance(m, Reroute) and pairs(d) != m.assignments:
+        raise HTTPException(409, "Plan changed. Review it again.")
     changes = len(pairs(base).items() - pairs(d).items())
     result = dict(
         op=m.op,

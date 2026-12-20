@@ -1,15 +1,14 @@
 """Read-only counterfactuals and custody checks, using the production solver."""
 
-from collections import Counter
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from typing import get_args
 
 from fastapi import HTTPException
 
-from .domain import Confirm, ID, Point, Size, jacket, pairs
+from .domain import ID, Confirm, Point, Size, jacket, pairs
+from .inventory import differences, inventory
 from .solver import solve
-from .inventory import inventory
 
 OFFER = "~offer"  # Outside the physical ID alphabet.
 
@@ -17,33 +16,6 @@ OFFER = "~offer"  # Outside the physical ID alphabet.
 class Inquiry(Confirm):
     point: Point
     pickup: ID | None = None
-
-
-def differences(base, proposed, first):
-    old, new = pairs(base), pairs(proposed)
-    previous = {v: k for k, v in old.items()}
-    moves = {k: s for k, s in new.items() if old.get(k) != s}
-    chain = []
-    while moves:
-        tag = first if first in moves else next(iter(moves))
-        s = moves.pop(tag)
-        chain.append(
-            dict(tag=tag, size=proposed["j"][tag]["size"], slot=s, prior=old.get(tag))
-        )
-        first = previous.get(s)
-    covered = set(new.values()) - set(old.values())
-    waiting = set(old.values()) - set(new.values())
-    delta = Counter(proposed["r"][s]["priority"] for s in covered)
-    delta.subtract(base["r"][s]["priority"] for s in waiting)
-    return dict(
-        gain=len(new) - len(old),
-        changed=len(old.items() - new.items()),
-        urgency={p: delta[p] for p in ("Critical", "High", "Standard")},
-        covered=sorted(covered),
-        waiting=sorted(waiting),
-        moves=chain,
-        assignments=new,
-    )
 
 
 def shortages(d):
