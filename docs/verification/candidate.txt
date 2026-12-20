@@ -1,0 +1,20 @@
+[STREAM]
+codec_name=h264
+width=1280
+height=720
+r_frame_rate=24/1
+duration=176.000000
+nb_frames=4224
+[/STREAM]
+[STREAM]
+codec_name=aac
+sample_rate=48000
+r_frame_rate=0/0
+duration=176.000000
+nb_frames=8251
+[/STREAM]
+[FORMAT]
+duration=176.000000
+size=29339507
+[/FORMAT]
+SHA256 805D5452D449BB09A910F5BDE678B80CF65176AFD2478A41ACE1ECEDE4611BDE

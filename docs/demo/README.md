@@ -1,4 +1,6 @@
-# CoatBank demo guide
+# CoatBank demo guide · approved fallback
+
+The [updated candidate](candidate.md) includes additional workflows. This page describes the preserved earlier recording.
 
 The approved recording is **2:48** at 1280 × 720. The [timed transcript](narration.md) follows the final soundtrack. The [edit notes](changes.md) explain how the close-ups were made. All four drives use fictional records.
 

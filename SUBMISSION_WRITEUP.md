@@ -1,37 +1,35 @@
 # CoatBank
 
-**A winter drive packing list that finds a jacket for more people and keeps two volunteers from claiming the same pickup.**
+**CoatBank tells winter drive volunteers which jacket sizes would help now and where a jacket can go if a shelter cancels.**
 
 ## Problem
 
-A student volunteer has a large jacket in hand. The only person still waiting needs a small. Meanwhile, two volunteers are getting ready to deliver the same bundle. A list of sizes and names cannot tell them which plans can safely change.
+A volunteer receives a large jacket. The only person waiting needs a small. Is it worth accepting the donation? The answer depends on the sizes other people can wear and which jackets have already left the collection point.
 
 ## Solution
 
-CoatBank gives each jacket a physical tag and each request an anonymous ID. Volunteers record which sizes are acceptable. They preview a donation, see who would move and confirm the change. A shelter can raise an urgent request without redirecting jackets already in transit or delivered.
+CoatBank tests each size separately against the saved packing list. In our fictional example, B can wear the large. B’s medium goes to A, freeing A’s small for C. Two changes take the plan from two matches to three.
+
+Volunteers can copy an anonymous donor request or preview a pickup. Once A’s small leaves, only a new small adds a match.
 
 ## What makes it interesting
 
-In our fictional example, B accepts the new large. That frees a medium for A and a small for C. Direct assignment leaves C waiting. Rearranging two plans covers all three requests.
-
-The matching algorithm first fills as many requests as possible. It then considers urgency, fit and travel distance, and changes as few existing assignments as possible.
+A shelter can cancel while a jacket is on the road. In a separate local exercise, the carrier reviews a new destination along a simulated route. Accepting it changes two other assignments in the same transaction. A declined jacket stays unavailable until the hub acknowledges its return.
 
 ## Where AWS fits
 
-AWS Strands Agents dispatches the confirmed donation to the same Python service as the manual form. Local rules interpret the Hinglish message. The demo runs on a laptop with DynamoDB Local and uses no hosted model or cloud deployment.
+AWS Strands Agents dispatches confirmed actions to Python. DynamoDB Local saves a versioned plan and a receipt together. Local rules interpret Hinglish. The demo runs without hosted inference or cloud deployment.
 
 ## Technical challenges
 
-Competing volunteers can read the same packing list. A conditional write checks its version. A second volunteer can retry a different pickup, while an already claimed jacket produces a conflict.
-
-A reply can also disappear after a successful save. One DynamoDB transaction writes the plan and a receipt together. Retrying the same action recovers that receipt without adding another jacket.
+The solver prioritizes coverage, urgency, fit, distance and assignment stability. Conditional writes prevent two volunteers claiming the same jacket. A lost reply can be recovered from the receipt without recording another donation.
 
 ## Impact
 
-In the Delhi sample, raising one request to critical serves it while keeping 20 of 25 requests matched. These are simulated plans. No real deliveries are claimed.
+Across 3,375 synthetic drives, CoatBank matched more requests than urgency-first direct assignment in 190 and tied in 3,185. On the final donation alone, eight cases required more than one reassignment to reach the best count. These are simulated matches. No real deliveries are claimed.
 
 ## AI tools used
 
-ChatGPT assisted with planning. OpenAI Codex implemented, tested and documented CoatBank and automated the demo capture. The final narration uses the local Kokoro synthetic voice af_heart.
+ChatGPT assisted with planning. OpenAI Codex implemented and tested the app, wrote documentation and automated demo capture. The narration uses Kokoro af_heart.
 
-[Project and credits](README.md) · [Demo walkthrough](docs/demo/README.md) · [Verification](docs/verification/README.md)
+[Project and credits](README.md) · [Candidate walkthrough](docs/demo/candidate.md) · [Verification](docs/verification/README.md)

@@ -1,4 +1,6 @@
+PASS all sizes, anonymous clipboard payload, moves and read-only pickup
 PASS opening, keyboard, XL, stale confirmation, frozen, reload, delivery
+PASS redirected cargo, confirmed carrier, reconciled physical return
 PASS Delhi escalation, two signed sessions, same and distinct claims
 PASS local rules, actual dropped response after commit, stable retry after reload, simulated 401, offline recovery
 Expected request failures 5 unexpected failures 0

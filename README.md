@@ -2,7 +2,7 @@
 
 A packing list for winter donation drives that finds better jacket matches and keeps two volunteers from claiming the same pickup.
 
-[Quick start](#quick-start) · [2:48 demo guide](docs/demo/README.md) · [Architecture](#architecture) · [Tests and timings](#verification-and-benchmarks)
+[Quick start](#quick-start) · [2:56 demo guide](docs/demo/candidate.md) · [Architecture](#architecture) · [Tests and timings](#verification-and-benchmarks)
 
 ## The problem
 
@@ -20,6 +20,10 @@ The last person waiting needs a small. Someone just donated a large. Should the 
 These are fictional requests. All three jackets are still on the packing table.
 
 ## Demonstration
+
+**Which sizes would help?** One small, medium or large would each close the gap. Preview picking up the small for A and only another small helps. Copy a timestamped request for one jacket at the selected collection point. The text contains no request or carrier IDs.
+
+![Helpful sizes before and after protecting the small](docs/images/CoatBank-pickup.png)
 
 ![Donation preview showing L to B, M to A and S to C](docs/images/CoatBank-preview.png)
 
@@ -51,6 +55,10 @@ In a separate drive the browser lost a successful donation reply. The retry read
 
 </details>
 
+**If a shelter cancels mid-route**, the jacket stays with its carrier. In the separate Reroute exercise, D cancels and the list drops from four active requests to three. Volunteer 2 reviews an alternative stop at Civil Lines. Redirecting the carried large to B lets the hub reassign two jackets and cover all three remaining requests.
+
+![Carrier review of the new stop and two changes at the hub](docs/images/CoatBank-reroute.png)
+
 ## How it works
 
 1. Record an anonymous request with a preferred size and any acceptable alternatives. Give each physical jacket a unique tag.
@@ -58,6 +66,12 @@ In a separate drive the browser lost a successful donation reply. The retry read
 3. Claim a planned pickup before leaving. Mark it delivered at the same destination. A waiting request can become critical without moving jackets that have already left.
 
 **Matched** counts requests with a jacket in any of three states. **Planned** means the destination can still change. **In transit** means a volunteer has claimed it. **Delivered** records a completed handoff. An **available** jacket has no destination.
+
+### From a question to a safe handoff
+
+- [Size advice](coatbank/planning.py) reads one authorized version, inserts a temporary tag into six independent copies and checks the results. The changes are alternatives. Never sum the gains. A pickup preview repeats the experiment with the jacket and request locked. The copy button checks the saved version again. A real donation still needs a physical tag and confirmation.
+- [Rerouting](coatbank/custody.py) runs only in the local exercise with separate hub and carrier sessions. D cancels before the first stop on a fictional line. For each compatible stop along the original segment, the solver fixes the carried jacket there and reallocates the movable stock. The service compares the full objective including that fixed pair. A carrier must accept the exact recomputed assignments on the same drive version. A stale or changed plan requires fresh approval.
+- The [intake register](coatbank/inventory.py) checks the exact set of tags and sizes against custody records. It also checks unique destinations, fit and protected pairs. A cancelled or returning jacket stays off the table until carrier acceptance of a new destination or explicit physical receipt at the hub. Only receipt releases it back into stock. Previously saved drives without a register initialize it from existing tags on the next write. These checks cannot verify physical events outside the app.
 
 ## Architecture
 
@@ -152,12 +166,12 @@ py -3.12 manage.py up
 
 This command installs the locked Python and npm dependencies, builds the frontend, downloads and checks DynamoDB Local, starts both services and initializes missing drives. Allow internet access for installation. No AWS login, credentials or environment file are needed. Leave optional model settings unset.
 
-Open [http://127.0.0.1:8076](http://127.0.0.1:8076). Choose **Three jackets**, preview L, then confirm and reload. Try making R21 critical in **Delhi winter drive**. In **Two volunteers**, claim the same jacket, then different jackets. For message intake, reset Three jackets and try *Kashmere Gate pe 1 L jacket aaya hai*. The [demo guide](docs/demo/README.md) includes the controlled failure cases.
+Open [http://127.0.0.1:8076](http://127.0.0.1:8076). In **Three jackets**, open **Which sizes would help?** and see the moves for L. Close it and preview pickup of CB-001. In **Reroute**, record the cancellation, find a new destination and accept as Volunteer 2. Reset the sample to try **Start return** instead. Try making R21 critical in **Delhi winter drive**. In **Two volunteers**, claim the same jacket, then different jackets. For message intake, reset Three jackets and try *Kashmere Gate pe 1 L jacket aaya hai*. The [demo guide](docs/demo/candidate.md) includes the controlled failure cases.
 
 | PowerShell | Effect |
 |---|---|
 | `py -3.12 manage.py seed` | Create missing drives only |
-| `py -3.12 manage.py reset` | Replace the three samples, preserving Fresh drive |
+| `py -3.12 manage.py reset` | Replace the four samples, preserving Fresh drive |
 | `py -3.12 manage.py teardown` | Stop both local processes and keep the database |
 | `py -3.12 manage.py up` | Start again with saved state |
 
@@ -172,17 +186,34 @@ py -3.12 manage.py verify
 
 The first command runs the Python suite. The second includes it and adds the frontend build, benchmarks, Chrome workflows, SAM lint, Linux packaging and file checks. See the [run record and optional Linux smoke check](docs/verification/README.md).
 
-- **20 tests passed**, with one test-client deprecation warning. The oracle compared objective tuples across 1,000 seeded sequences, including 4,000 warm insertions, 1,000 cold insertions and 1,000 fresh escalations.
+- **25 tests passed**, with one test-client deprecation warning. The oracle compared objective tuples across 1,000 seeded sequences, including 4,000 warm insertions, 1,000 cold insertions and 1,000 fresh escalations.
 - **20 competing claims** on one jacket gave one commit and 19 conflicts. **10 distinct claims** all committed with 27 internal retries in this run. A controlled pair forced one retry. Six forced stale writes returned 503, followed by success and replay with the same key.
-- **40 receipt reads** after one donation took 8.219 ms median and 10.107 ms p95 through the local Python store. The version stayed unchanged.
+- **40 receipt reads** after one donation took 4.178 ms median and 5.424 ms p95 through the local Python store. The version stayed unchanged.
 - **Chrome** exercised the sample drives, confirmed recovery after dropping a real reply, and checked a 390 px viewport. There were zero unexpected request, console or page errors.
 
-[Solver timings](tests/bench.py) in **milliseconds, median / p95**, Windows 11, CPython 3.12.14. Each cell uses 40 trials of the same fully compatible input. Start with one fewer jacket than requests and add one L. The timer excludes input copying, browser, network and storage. It includes solver setup, graph cloning or reconstruction, validation and status updates. Direct assignment only scans for a waiting match and cannot rearrange pairs.
+[Solver timings](tests/bench.py) in **milliseconds, median / p95**, Windows 11, CPython 3.12.2. Each cell uses 40 trials of the same fully compatible input. Start with one fewer jacket than requests and add one L. The timer excludes input copying, browser, network and storage. It includes solver setup, graph cloning or reconstruction, validation and status updates. Direct assignment only scans for a waiting match and cannot rearrange pairs.
 
 | Jackets × requests | Eligible pairs | Fresh | Warm insertion | Cold insertion | Direct |
 |---|---:|---:|---:|---:|---:|
-| 25 × 25 | 625 | 17.520 / 18.854 | 1.711 / 1.873 | 3.407 / 3.735 | 0.0086 / 0.0118 |
-| 40 × 40 | 1,600 | 70.885 / 90.394 | 4.646 / 5.313 | 9.345 / 12.726 | 0.0120 / 0.0278 |
+| 25 × 25 | 625 | 17.357 / 17.686 | 1.736 / 2.173 | 3.383 / 3.720 | 0.0094 / 0.0137 |
+| 40 × 40 | 1,600 | 59.107 / 74.412 | 4.300 / 7.889 | 11.623 / 14.434 | 0.0130 / 0.0263 |
+
+### When do swaps change the count?
+
+Open **Compare results** in Three jackets. With S, M and L arriving in all six orders, CoatBank matched all three every time. Both direct rules matched three only for L, M, S. Each matched two for the other five orders.
+
+| Synthetic comparison | More matched | Tied | Fewer matched |
+|---|---:|---:|---:|
+| 3,375 drives vs urgency, fit, ID | 190 | 3,185 | 0 |
+| Same drives vs urgency, fewest accepted sizes, fit, ID | 162 | 3,213 | 0 |
+| Last donation only vs best with all prior pairs fixed | 138 | 3,237 | 0 |
+| Last donation only vs best allowing one broken pair | 8 | 3,367 | 0 |
+| 100 larger drives vs urgency, fit, ID | 60 | 40 | 0 |
+| Same larger drives vs urgency, fewest accepted sizes, fit, ID | 38 | 62 | 0 |
+
+Each row counts drives. Rows overlap. The first two policies run from empty. The next two start with the same CoatBank plan after two donations. The larger cases have 25 jackets and 25 requests each. These are synthetic inputs with equal distances. They do not measure real-world impact.
+
+The [study](tests/size_study.py) calls the actual donation service logic and checks all 10,125 small prefixes against enumeration. The app displays [generated results](web/src/study.json). Reproduce them after startup with `.venv/Scripts/python -m tests.size_study --check`. See [method and limitations](docs/verification/README.md#size-study).
 
 ## Engineering trade-offs and limitations
 
@@ -193,6 +224,6 @@ The first command runs the Python suite. The second includes it and adds the fro
 
 ## AI tools and attribution
 
-The organizer's [Winter Hacks ideas](https://www.wemakedevs.org/aws/winter) include the related **Blanket Run** prompt. The project owner supplied the volunteer scenarios, objective order, cost equations and test brief. ChatGPT assisted with planning. OpenAI Codex implemented, tested and documented CoatBank and automated demo capture. The approved edit uses FFmpeg and the local Kokoro-82M synthetic voice af_heart. The jacket SVGs and hanger mark were drawn in code for CoatBank.
+The organizer's [Winter Hacks ideas](https://www.wemakedevs.org/aws/winter) include the related **Blanket Run** prompt. The project owner supplied the scenarios, objective order, cost equations, competitive research and size-study methodology. The implementation uses the existing CoatBank code and independently written additions. ChatGPT assisted with planning. OpenAI Codex implemented, tested and documented CoatBank and automated demo capture. The candidate and fallback use FFmpeg and the local Kokoro-82M synthetic voice af_heart. The jacket SVGs and hanger mark were drawn in code for CoatBank.
 
 React, Vite, Tailwind, FastAPI, Pydantic and Mangum use MIT. TypeScript, boto3, Strands Agents, Playwright and AWS SAM CLI use Apache-2.0. Lucide uses ISC with portions under MIT. Inter uses the SIL Open Font License. [DynamoDB Local](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.DownloadingAndRunning.html) downloads separately under its bundled Amazon license. See the [frontend](web/package-lock.json), [local Python](requirements.lock) and [Lambda](lambda.lock) locks. No license has been selected for the original project code.

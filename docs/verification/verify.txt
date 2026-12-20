@@ -1,4 +1,4 @@
-20 passed, 1 warning in 10.44s
+25 passed, 1 warning in 8.93s
 Expected request failures 5 unexpected failures 0
 Browser 159.0.8154.108
 template.yaml is a valid SAM Template
@@ -10,4 +10,4 @@ Restored rpds\rpds.cpython-312-x86_64-linux-gnu.so
 Restored wrapt\_wrappers.cpython-312-x86_64-linux-gnu.so
 Restored yaml\_yaml.cpython-312-x86_64-linux-gnu.so
 Restored cryptography\hazmat\bindings\_rust.abi3.so
-4042 staged files checked
+4045 staged files checked
